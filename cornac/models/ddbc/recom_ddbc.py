@@ -65,8 +65,9 @@ class DDBC(BundleConstructionRecommender):
 
     codebook_size: int, default: 128
         Number of codes C per level. The collision digit also takes C values,
-        unless more than C items share the codes of every level. It then takes
-        as many values as the largest such group, with a warning.
+        unless more than C items share the codes of every level or
+        ``item_sids`` holds a larger digit. It then takes as many values as
+        the largest digit, with a warning.
 
     tokenizer: str, default: 'rvq'
         'rvq' trains a residual quantizer by gradient descent, starting from
@@ -446,10 +447,20 @@ class DDBC(BundleConstructionRecommender):
                     len(missing), missing[:5]
                 )
             )
+        n_levels, size = self.n_codebooks, self.codebook_size
+        wrong = [
+            iid for iid in self.iid_map if len(self.item_sids[iid]) != n_levels + 1
+        ]
+        if wrong:
+            raise ValueError(
+                "item_sids must give n_codebooks + 1 = {} tokens per item, but "
+                "{} items have another number, e.g. {}".format(
+                    n_levels + 1, len(wrong), wrong[:5]
+                )
+            )
         tokens = np.asarray(
             [self.item_sids[iid] for iid in self.iid_map], dtype=np.int64
         )
-        n_levels, size = self.n_codebooks, self.codebook_size
         if tokens.shape != (self.total_items, n_levels + 1):
             raise ValueError(
                 "item_sids must have shape {} but {} is given".format(
@@ -457,12 +468,12 @@ class DDBC(BundleConstructionRecommender):
                 )
             )
         low = np.arange(n_levels + 1) * size + 1
-        if ((tokens < low) | (tokens >= low + size)).any():
+        high = np.append(low[:n_levels] + size, np.inf)
+        if ((tokens < low) | (tokens >= high)).any():
             raise ValueError(
                 "item_sids must hold the codes of level l in "
                 "[(l - 1) * codebook_size + 1, l * codebook_size] and the "
-                "collision digits in [n_codebooks * codebook_size + 1, "
-                "(n_codebooks + 1) * codebook_size]"
+                "collision digits from n_codebooks * codebook_size + 1"
             )
         if len(np.unique(tokens, axis=0)) != len(tokens):
             raise ValueError("item_sids must give every item a distinct ID")
@@ -529,16 +540,14 @@ class DDBC(BundleConstructionRecommender):
         )
         self.item_tokens, codebooks = self._item_ids(features, device, seed)
         n_levels, size = self.n_codebooks, self.codebook_size
-        self.collision_size = size
-        if self.item_sids is None:
-            largest = int(self.item_tokens[:, n_levels].max()) - n_levels * size
-            if largest > size:
-                warnings.warn(
-                    "{} items share one semantic ID, more than codebook_size={}. "
-                    "The collision digit takes {} values instead of "
-                    "codebook_size, unlike the paper".format(largest, size, largest)
-                )
-                self.collision_size = largest
+        largest = int(self.item_tokens[:, n_levels].max()) - n_levels * size
+        self.collision_size = max(size, largest)
+        if largest > size:
+            warnings.warn(
+                "the largest collision digit is {}, more than codebook_size={}. "
+                "The collision digit takes {} values instead of codebook_size, "
+                "unlike the paper".format(largest, size, largest)
+            )
         self.code_to_item = {
             tuple(row): item for item, row in enumerate(self.item_tokens.tolist())
         }
@@ -711,7 +720,7 @@ class DDBC(BundleConstructionRecommender):
             raise ScoreException("Can't make score prediction for item %d" % item_idx)
 
         given = [int(i) for i in given]
-        size = min(max(1, self.bundle_size - len(given)), self.total_items - len(given))
+        size = self._score_slots(len(given))
         scores = np.zeros(self.total_items)
         if size > 0:
             items, vectors = self._decode(user_idx, given, size)
@@ -743,20 +752,23 @@ class DDBC(BundleConstructionRecommender):
             raise ValueError("DDBC is not fitted yet")
 
         input_items = [int(i) for i in input_items]
-        if size != self.bundle_size - len(input_items) and not self._size_warned:
+        size = min(size, self.total_items - len(input_items))
+        slots = self._score_slots(len(input_items))
+        if 0 < size != slots and not self._size_warned:
             self._size_warned = True
             warnings.warn(
-                "construct is asked for {} items but bundle_size - "
-                "len(input_items) = {}, so score ranks items from a different "
-                "decoded bundle. Cut held-out bundles to bundle_size={} items "
-                "to keep them consistent".format(
-                    size, self.bundle_size - len(input_items), self.bundle_size
-                )
+                "construct is asked for {} items but score decodes {} slots, "
+                "so score ranks items from a different decoded bundle. Cut "
+                "held-out bundles to bundle_size={} items to keep them "
+                "consistent".format(size, slots, self.bundle_size)
             )
-        size = min(size, self.total_items - len(input_items))
         if size <= 0:
             return np.zeros(0, dtype="int")
         return self._decode(user_idx, input_items, size)[0]
+
+    def _score_slots(self, n_given):
+        """Number of slots ``score`` decodes for ``n_given`` given items."""
+        return min(max(1, self.bundle_size - n_given), self.total_items - n_given)
 
     def _decode(self, user_idx, input_items, size):
         """Items and slot vectors of a query, decoded once and cached."""
