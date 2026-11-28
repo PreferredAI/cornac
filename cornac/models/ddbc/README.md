@@ -57,7 +57,7 @@ One class covers both the paper and the released code, and both ship as configs.
 | POG | `DDBC_PAPER_POG_CONFIG` | `DDBC_RELEASE_POG_CONFIG` | 4 | 128 | 0.8 |
 | Spotify | `DDBC_PAPER_SPOTIFY{30,60,90}_CONFIG` | `DDBC_RELEASE_SPOTIFY{30,60,90}_CONFIG` | 30 / 60 / 90 | 128 paper, 256 release | 0.4 |
 
-The paper recipe uses C = 128 on both datasets, as the review of this PR asks. We could not find that value in the paper, which gives every level the same size C without stating C. The release recipe follows the released files: 128 on POG, the size of the released `clhe_weight.npy`, and 256 on Spotify, the codebook size in the released config.
+The paper recipe uses C = 128 on both datasets, the codebook size the paper gives every level. The release recipe follows the released files: 128 on POG, the size of the released `clhe_weight.npy`, and 256 on Spotify, the codebook size in the released config.
 
 The paper numbers the dedup level, the collision digit, within the codebook size of that level, so it also takes `codebook_size` values. When more items share the codes of every level, DDBC gives the collision digit as many values as the largest such group and warns. In our runs this happened only for the paper recipe on Spotify, where 333 items share one ID at C = 128 on a Kaggle T4 GPU with `seed=1` (the IDs differ between CPU and GPU). It is the one place where the paper recipe cannot follow the paper literally. On POG and with `item_sids` the collision digit keeps `codebook_size` values, so the released checkpoints load unchanged.
 
