@@ -63,6 +63,12 @@ pip3 install "cornac[tune]"        # OptunaSearch
 pip3 install "cornac[serving]"     # the Flask service
 ```
 
+`cornac[recommended]` installs PyTorch, Optuna and `transformers` in one step, which is what most of the newer sequential and semantic ID models need to be trained and tuned:
+
+```bash
+pip3 install "cornac[recommended]"
+```
+
 Other dependencies required by models are listed [here](README.md#Models).
 
 Some algorithm implementations use `OpenMP` to support multi-threading. For Mac OS users, in order to run those algorithms efficiently, you might need to install `gcc` from Homebrew to have an OpenMP compiler:
