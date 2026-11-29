@@ -15,10 +15,12 @@
 
 import unittest
 
+import numpy as np
 import numpy.testing as npt
 import pandas as pd
 
 from cornac.eval_methods import BaseMethod
+from cornac.eval_methods.base_method import ranking_eval
 from cornac.data import (
     FeatureModality,
     TextModality,
@@ -27,7 +29,7 @@ from cornac.data import (
     SentimentModality,
 )
 from cornac.data import Dataset, Reader
-from cornac.metrics import MAE, AUC
+from cornac.metrics import MAE, AUC, NDCG, SignedNDCG
 from cornac.models import MF
 
 
@@ -194,6 +196,50 @@ class TestBaseMethod(unittest.TestCase):
         model = MF(k=1, max_iter=0)
         result = bm.evaluate(model, metrics=[MAE()], user_based=False)
         result.__str__()
+
+    def test_ranking_eval_explicit_negatives(self):
+        train_data = [
+            ("u1", "i1", 5),
+            ("u1", "i2", 5),
+            ("u2", "i3", 5),
+            ("u2", "i4", 1),
+        ]
+        test_data = [("u1", "i3", 5), ("u1", "i4", 1)]
+        bm = BaseMethod.from_splits(
+            train_data=train_data, test_data=test_data, rating_threshold=4.0
+        )
+        neg_idx = bm.global_iid_map["i4"]
+        seen = []
+
+        class FixedRanker:
+            def rank(self, user_idx, item_indices=None, k=-1, **kwargs):
+                order = sorted(item_indices, key=lambda i: (i != neg_idx, i))
+                return np.asarray(order), np.zeros(len(order))
+
+        class Recorder(SignedNDCG):
+            def compute(self, gt_pos, pd_rank, gt_explicit_neg=None, **kwargs):
+                seen.append(list(gt_explicit_neg))
+                return SignedNDCG.compute(self, gt_pos, pd_rank, gt_explicit_neg)
+
+        avg, _ = ranking_eval(
+            FixedRanker(),
+            [NDCG(), Recorder()],
+            bm.train_set,
+            bm.test_set,
+            rating_threshold=4.0,
+        )
+        self.assertEqual([[neg_idx]], seen)
+        self.assertAlmostEqual(1.0 / np.log2(3), avg[0])
+        self.assertAlmostEqual(1.0 / np.log2(3) - 1.0, avg[1])
+
+        avg, _ = ranking_eval(
+            FixedRanker(),
+            [NDCG(), SignedNDCG()],
+            bm.train_set,
+            bm.test_set,
+            rating_threshold=1.0,
+        )
+        self.assertAlmostEqual(avg[0], avg[1])
 
 
 if __name__ == "__main__":

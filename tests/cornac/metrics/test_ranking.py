@@ -20,6 +20,7 @@ import numpy as np
 from cornac.metrics.ranking import RankingMetric
 from cornac.metrics.ranking import MeasureAtK
 from cornac.metrics import NDCG
+from cornac.metrics import SignedNDCG
 from cornac.metrics import NCRR
 from cornac.metrics import MRR
 from cornac.metrics import HitRatio
@@ -67,6 +68,76 @@ class TestRanking(unittest.TestCase):
             0.63,
             float("{:.2f}".format(ndcg_2.compute(gt_pos, pd_rank))),
         )
+
+    def test_signed_ndcg(self):
+        sndcg = SignedNDCG()
+
+        self.assertEqual(sndcg.type, "ranking")
+        self.assertEqual(sndcg.name, "SignedNDCG@-1")
+        self.assertEqual(sndcg.gamma, 1.0)
+
+        gt_pos = np.asarray([0, 3])
+        gt_neg = np.asarray([1, 4])
+        pd_rank = np.asarray([0, 1, 2, 3, 4])
+        d = 1.0 / np.log2(np.arange(5) + 2)
+        expected = (d[0] - d[1] + d[3] - d[4]) / (d[0] + d[1])
+        self.assertAlmostEqual(expected, sndcg.compute(gt_pos, pd_rank, gt_neg))
+        self.assertAlmostEqual(
+            d[1] - d[0],
+            sndcg.compute(np.asarray([1]), np.asarray([0, 1]), np.asarray([0])),
+        )
+
+        sndcg_2 = SignedNDCG(k=2, gamma=0.5)
+        self.assertEqual(sndcg_2.name, "SignedNDCG@2")
+        self.assertAlmostEqual(
+            (d[0] - 0.5 * d[1]) / (d[0] + d[1]),
+            sndcg_2.compute(gt_pos, pd_rank, gt_explicit_neg=gt_neg),
+        )
+
+        self.assertEqual(0.0, sndcg.compute(np.asarray([]), pd_rank, gt_neg))
+        self.assertAlmostEqual(
+            1.0, sndcg.compute(np.asarray([0]), np.asarray([0, 1]), np.asarray([0]))
+        )
+
+        for gamma in (-0.5, float("inf"), float("nan"), True, "1"):
+            with self.assertRaises(ValueError):
+                SignedNDCG(gamma=gamma)
+
+    def test_signed_ndcg_matches_reference(self):
+        def reference_sndcg(topk_items, pos_items, neg_items, k=20, gamma=1.0):
+            sdcg = 0.0
+            for i, item in enumerate(topk_items[:k]):
+                discount = 1.0 / np.log2(i + 2)
+                if item in pos_items:
+                    sdcg += discount
+                elif item in neg_items:
+                    sdcg -= gamma * discount
+            idcg = sum(1.0 / np.log2(i + 2) for i in range(min(len(pos_items), k)))
+            return sdcg / idcg if idcg > 0 else 0.0
+
+        rng = np.random.default_rng(42)
+        for _ in range(200):
+            n = int(rng.integers(2, 30))
+            labels = rng.integers(-1, 2, size=n)
+            pd_rank = rng.permutation(n)
+            gt_pos = np.flatnonzero(labels == 1)
+            gt_neg = np.flatnonzero(labels == -1)
+            for k in (-1, 1, 5, 10):
+                for gamma in (0.0, 0.5, 1.0, 2.0):
+                    ref_k = n if k == -1 else k
+                    expected = reference_sndcg(
+                        list(pd_rank), set(gt_pos), set(gt_neg), k=ref_k, gamma=gamma
+                    )
+                    metric = SignedNDCG(k=k, gamma=gamma)
+                    self.assertAlmostEqual(
+                        expected, metric.compute(gt_pos, pd_rank, gt_neg)
+                    )
+            if len(gt_pos) > 0:
+                for k in (-1, 3):
+                    self.assertAlmostEqual(
+                        NDCG(k=k).compute(gt_pos, pd_rank),
+                        SignedNDCG(k=k).compute(gt_pos, pd_rank),
+                    )
 
     def test_ncrr(self):
         ncrr = NCRR()

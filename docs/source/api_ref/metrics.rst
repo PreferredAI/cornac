@@ -70,3 +70,7 @@ Precision
 Recall
 ------
 .. autoclass:: Recall
+
+Signed Normalized Discount Cumulative Gain (SignedNDCG)
+-------------------------------------------------------
+.. autoclass:: SignedNDCG
