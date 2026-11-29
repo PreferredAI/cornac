@@ -689,11 +689,12 @@ class DDBC(BundleConstructionRecommender):
     def score(self, user_idx, item_idx=None):
         """Score items for a partial bundle from its decoded bundle
 
-        The bundle is decoded with ``bundle_size - len(given)`` slots. It is
-        the same bundle as :meth:`construct` only when ``construct`` is asked
-        for that many items, which holds when held-out bundles are cut to
-        ``bundle_size`` items. The constructed items score highest, and every
-        other item scores its highest cosine similarity to the slot vectors.
+        The bundle is decoded with ``bundle_size - len(given)`` slots, at least
+        one and at most the number of items not given. It is the same bundle
+        as :meth:`construct` only when ``construct`` is asked for that many
+        items, which holds when held-out bundles are cut to ``bundle_size``
+        items. The constructed items score highest, and every other item
+        scores its highest cosine similarity to the slot vectors.
 
         Parameters
         ----------
