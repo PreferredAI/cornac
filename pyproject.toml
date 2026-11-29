@@ -49,6 +49,10 @@ classifiers = [
 Homepage = "https://cornac.preferred.ai"
 
 [project.optional-dependencies]
+torch = ["torch>=2.0.0"]
+tensorflow = ["tensorflow>=2.12.0"]
+tune = ["optuna"]
+serving = ["Flask"]
 tests = [
     "pytest",
     "pytest-xdist",

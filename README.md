@@ -54,7 +54,16 @@ Currently, we are supporting Python 3. There are several ways to install Cornac:
 
 **Note:**
 
-Additional dependencies required by models are listed [here](README.md#Models).
+A core install needs only `numpy`, `scipy`, `tqdm` and `powerlaw`, which `pip` installs with Cornac. The libraries that some models and tools need are optional, and can be installed together with Cornac:
+
+```bash
+pip3 install "cornac[torch]"       # models built on PyTorch
+pip3 install "cornac[tensorflow]"  # models built on TensorFlow
+pip3 install "cornac[tune]"        # OptunaSearch
+pip3 install "cornac[serving]"     # the Flask service
+```
+
+Other dependencies required by models are listed [here](README.md#Models).
 
 Some algorithm implementations use `OpenMP` to support multi-threading. For Mac OS users, in order to run those algorithms efficiently, you might need to install `gcc` from Homebrew to have an OpenMP compiler:
 ```bash

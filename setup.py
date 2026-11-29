@@ -372,7 +372,6 @@ cmdclass = {
 
 setup(
     ext_modules=extensions,
-    extras_require={"tests": ["pytest", "pytest-xdist", "pytest-cov", "Flask"]},
     cmdclass=cmdclass,
     packages=find_packages(),
 )

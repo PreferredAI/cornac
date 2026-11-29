@@ -40,7 +40,7 @@ Include concise documentation with your change: docstrings, comments, and update
 
 A core install of Cornac needs only `numpy`, `scipy`, `tqdm` and `powerlaw`, and users install libraries such as PyTorch or TensorFlow only for the models they use. Since `import cornac` loads the `recom_<name>.py` file of every model, these files import such libraries inside `fit()`, `score()` or other methods rather than at the top. Backend modules that are only imported from inside those methods can import them at the top as usual. Shared modules such as `cornac.data`, `cornac.eval_methods` and `cornac.metrics` import only the core dependencies.
 
-List the extra packages your model needs in its own `requirements.txt`, not in `pyproject.toml`. To check that `import cornac` still loads neither PyTorch nor TensorFlow, run:
+List the extra packages your model needs in its own `requirements.txt`. `pyproject.toml` has extras only for libraries that many models share (`cornac[torch]`, `cornac[tensorflow]`), so a model does not add its packages there. To check that `import cornac` still loads neither PyTorch nor TensorFlow, run:
 
 ```bash
 python -c "import sys, cornac; assert not {'torch', 'tensorflow'} & set(sys.modules)"
