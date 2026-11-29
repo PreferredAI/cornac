@@ -24,12 +24,12 @@ jobs:
       fail-fast: false
       matrix:
         # macos-15-intel is an Intel runner, macos-15 is Apple silicon
-        os: [windows-latest, ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, macos-15]
+        os: [windows-latest, windows-11-arm, ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, macos-15]
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: Build wheels
-      uses: pypa/cibuildwheel@v4.3.5
+      uses: pypa/cibuildwheel@v4.3
       env:
         CIBW_BUILD: "cp310-* cp311-* cp312-* cp313-* cp314-* cp315-*"
         CIBW_SKIP: "*-musllinux_* *-win32 *_i686"
@@ -37,7 +37,7 @@ jobs:
         CIBW_TEST_COMMAND: python -c "from cornac.models import BPR, MF"
 
     - name: Publish wheels to GitHub artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: wheels-${{ matrix.os }}
         path: ./wheelhouse/*.whl
@@ -47,9 +47,9 @@ jobs:
     if: github.event_name == 'release'
     runs-on: ubuntu-22.04
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
           
-    - uses: actions/download-artifact@v4
+    - uses: actions/download-artifact@v8
       with:
         path: dist
         pattern: wheels-*
