@@ -11,6 +11,7 @@ name: upload
 on:
   release:
     types: [published]
+  workflow_dispatch:
 
 env:
   LIMIT_NUMPY_VERSION: 2.0.0
@@ -22,63 +23,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-22.04, macos-latest]
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+        # macos-15-intel is an Intel runner, macos-15 is Apple silicon
+        os: [windows-latest, ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, macos-15]
     steps:
     - uses: actions/checkout@v4
-    
-    - name: Setup Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v5
-      id: pysetup
-      with:
-        python-version: ${{ matrix.python-version }}
-        cache: 'pip'
-
-    - name: Create Python alias for Windows 
-      if: matrix.os == 'windows-latest'
-      run: |
-        $newPath = "${{ steps.pysetup.outputs.python-path }}".Replace("python.exe", "python${{ matrix.python-version }}.exe")
-        New-Item -ItemType HardLink -Path "$newPath" -Value "${{ steps.pysetup.outputs.python-path }}"
-
-    - name: Display Python and Pip versions
-      run: | 
-        python${{ matrix.python-version }} -c "import sys; print(sys.version)"
-        pip --version
-    
-    - name: Display GLIBCXX versions
-      if: matrix.os == 'ubuntu-22.04'
-      run: | 
-        ls /lib/x86_64-linux-gnu/libstdc*
-        strings /usr/lib/x86_64-linux-gnu/libstdc++.so.6 | grep GLIBCXX
-
-    - name: Upgrade pip wheel setuptools
-      run: python${{ matrix.python-version }} -m pip install wheel setuptools pip --upgrade
-
-    - name: Install numpy, scipy
-      run: pip install "numpy>${{ env.LIMIT_NUMPY_VERSION }}" scipy
-    
-    - name: Install other dependencies
-      run: |
-        pip install Cython wheel
-    
-    - name: Display numpy version
-      run: python${{ matrix.python-version }} -c "import numpy; print(numpy.__version__)"
 
     - name: Build wheels
-      run: python${{ matrix.python-version }} setup.py bdist_wheel
-        
-    - name: Rename Linux wheels to supported platform of PyPI
-      if: matrix.os == 'ubuntu-22.04'
-      run: for f in dist/*.whl; do mv "$f" "$(echo "$f" | sed s/linux/manylinux1/)"; done
+      uses: pypa/cibuildwheel@v4.3.5
+      env:
+        CIBW_BUILD: "cp310-* cp311-* cp312-* cp313-* cp314-* cp315-*"
+        CIBW_SKIP: "*-musllinux_* *-win32 *_i686"
+        CIBW_ENVIRONMENT_MACOS: MACOSX_DEPLOYMENT_TARGET=12.0
+        CIBW_TEST_COMMAND: python -c "from cornac.models import BPR, MF"
 
     - name: Publish wheels to GitHub artifacts
       uses: actions/upload-artifact@v4
       with:
-        name: wheels-${{ matrix.os }}-${{ matrix.python-version }}
-        path: ./dist/*.whl
+        name: wheels-${{ matrix.os }}
+        path: ./wheelhouse/*.whl
 
   publish-pypi:
     needs: [build-wheels]
+    if: github.event_name == 'release'
     runs-on: ubuntu-22.04
     steps:
     - uses: actions/checkout@v4
