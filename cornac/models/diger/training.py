@@ -130,7 +130,9 @@ def validate_rows(rows, catalog_size):
             raise ValueError('Example contains empty history, padding, or unknown item')
 
 
-def train(backend, train_rows, validation_rows, *, config, verbose=False):
+def train(
+    backend, train_rows, validation_rows, *, config, verbose=False, on_epoch_end=None
+):
     """Select generator, tokenizer and catalog together by validation NDCG@10."""
     validate_rows(train_rows, len(backend.features)-1)
     validate_rows(validation_rows, len(backend.features)-1)
@@ -191,6 +193,8 @@ def train(backend, train_rows, validation_rows, *, config, verbose=False):
             stale += 1
         if verbose:
             print(f'DIGER epoch {epoch}: loss={history[-1]["loss"]:.6f}, ndcg@10={score:.6f}', flush=True)
+        if on_epoch_end is not None:
+            on_epoch_end(epoch + 1, loss=history[-1]["loss"], val_score=score)
         if stale >= config['patience']:
             break
     if best_state is None:

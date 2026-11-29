@@ -576,8 +576,10 @@ class RPG(NextItemRecommender, SemanticIDMixin):
                 if inc % 10 == 0 and cnt > 0:
                     progress_bar.set_postfix(loss=(total_loss / cnt))
 
+            logs = {"loss": total_loss / cnt} if cnt > 0 else {}
             if select_best and epoch_id % self.val_eval_every == 0:
                 score = self._validate(val_sessions, val_metric)
+                logs["val_score"] = score
                 if score > best_val:
                     best_val = score
                     non_improving = 0
@@ -591,12 +593,13 @@ class RPG(NextItemRecommender, SemanticIDMixin):
                 else:
                     non_improving += 1
                     self.wait = non_improving
-                    if (
-                        self.early_stopping_patience is not None
-                        and non_improving >= self.early_stopping_patience
-                    ):
-                        self.stopped_epoch = epoch_id
-                        break
+            self.on_epoch_end(epoch_id, **logs)
+            if (
+                self.early_stopping_patience is not None
+                and non_improving >= self.early_stopping_patience
+            ):
+                self.stopped_epoch = epoch_id
+                break
 
         if best_state is not None:
             self.model.load_state_dict(best_state)
