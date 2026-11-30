@@ -448,19 +448,24 @@ class DMRL(Recommender):
         print(f"Mean train set recall and precision: {avg_results}")
         return avg_results
 
-    def score(self, user_index: int, item_indices = None):
+    def score(self, user_idx, item_idx=None):
         """
-        Scores a user-item pair. If item_index is None, scores for all known
+        Scores a user-item pair. If item_idx is None, scores for all known
         items.
 
         Parameters
         ----------
-        name: user_idx
+        user_idx: int, required
             The index of the user for whom to perform score prediction.
 
-        item_indices: torch.Tensor, optional, default: None
+        item_idx: int or array, optional, default: None
             The index of the item for which to perform score prediction.
             If None, scores for all known items will be returned.
+
+        Returns
+        -------
+        res : A scalar or a Numpy array
+            Relative scores that the user gives to the item or to all known items
         """
         import torch
 
@@ -470,10 +475,12 @@ class DMRL(Recommender):
         encoded_image = None
         encoded_text = None
 
-        if item_indices is None:
+        if item_idx is None:
             item_indices = torch.tensor(list(self.iid_map.values()), dtype=torch.long)
+        else:
+            item_indices = torch.as_tensor(item_idx, dtype=torch.long).reshape(-1)
 
-        user_index = user_index * torch.ones(len(item_indices), dtype=torch.long)
+        user_indices = torch.full((len(item_indices),), user_idx, dtype=torch.long)
 
         if self.item_text.features is None:
             self.item_text.preencode_entire_corpus()
@@ -493,7 +500,7 @@ class DMRL(Recommender):
             encoded_image = encoded_image[:, None, :]
             encoded_image = encoded_image.to(self.device)
 
-        input_tensor = torch.stack((user_index, item_indices), axis=1)
+        input_tensor = torch.stack((user_indices, item_indices), axis=1)
         input_tensor = input_tensor.to(self.device)
 
         with torch.no_grad():
@@ -501,7 +508,8 @@ class DMRL(Recommender):
                 input_tensor, encoded_text, encoded_image
             )
 
-        return np.array(ratings_sum_over_mods[:, 0].detach().cpu())
+        scores = np.array(ratings_sum_over_mods[:, 0].detach().cpu())
+        return scores[0] if np.isscalar(item_idx) else scores
 
     def initialize_and_build_modalities(self, trainset: Dataset):
         """

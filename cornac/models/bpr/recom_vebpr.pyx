@@ -128,8 +128,11 @@ class VEBPR(Recommender, ANNMixin):
             self.num_threads = multiprocessing.cpu_count()
         # Init params if provided
         self.init_params = {} if init_params is None else init_params
-        self.u_factor = self.init_params.get('U', None)
-        self.i_factor = self.init_params.get('V', None)
+        # Training updates factors in place, so work on copies to keep init_params intact.
+        self.u_factor, self.i_factor = (
+            None if self.init_params.get(name) is None else np.array(self.init_params[name])
+            for name in ('U', 'V')
+        )
 
     def _init(self):
         n_users, n_items = self.total_users, self.total_items

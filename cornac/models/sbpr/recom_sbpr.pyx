@@ -132,7 +132,7 @@ class SBPR(BPR):
         for uid in trange(n_users, disable=not self.verbose, desc='Building social data'):
             real_pos_items = np.unique(X[uid].indices)
             social_pos_items, counts = np.unique(X[Y[uid].indices].indices, return_counts=True)
-            mask = np.in1d(social_pos_items, real_pos_items, assume_unique=True)
+            mask = np.isin(social_pos_items, real_pos_items, assume_unique=True)
             social_item_ids.extend(social_pos_items[~mask])
             social_item_counts.extend(counts[~mask])
             social_indptr.append(len(social_item_ids))
@@ -165,8 +165,8 @@ class SBPR(BPR):
         if not self.trainable:
             return self
         
-        X, user_counts, user_ids = self._prepare_data()
-        s_item_ids, s_item_counts, s_indptr = self._prepare_social_data()
+        X, user_counts, user_ids = self._prepare_data(train_set)
+        s_item_ids, s_item_counts, s_indptr = self._prepare_social_data(train_set)
 
         # construct random generators
         cdef:
@@ -230,7 +230,7 @@ class SBPR(BPR):
                 n_social_items = social_indptr[u_id + 1] - social_indptr[u_id]
                 k_rand = <float>rng_neg.generate(thread_id) / num_items # uniform between [0.0, 1.0)
                 k_index = social_indptr[u_id] + <int>floor(k_rand * n_social_items)
-                k_id = social_item_ids[k_index]
+                k_id = social_item_ids[k_index] if n_social_items > 0 else -1
 
                 # if the user has liked the item j,
                 # else if item j is also a social item,
@@ -241,7 +241,7 @@ class SBPR(BPR):
 
                 # get pointers to the relevant factors
                 user = &U[u_id, 0]
-                item_i, item_j, item_k = &V[i_id, 0], &V[j_id, 0], &V[k_id, 0]
+                item_i, item_j = &V[i_id, 0], &V[j_id, 0]
 
                 # if no social item for given user uid, update factors based on BPR formula
                 if n_social_items == 0:
@@ -265,6 +265,7 @@ class SBPR(BPR):
                     continue
 
                 # found social feedback, update factors based on SBPR-2 formula
+                item_k = &V[k_id, 0]
                 # compute the scores
                 score_ik = B[i_id] - B[k_id]
                 score_kj = B[k_id] - B[j_id]

@@ -111,9 +111,11 @@ class SoRec(Recommender, ANNMixin):
 
         # Init params if provided
         self.init_params = {} if init_params is None else init_params
-        self.U = self.init_params.get("U", None)  # matrix of user factors
-        self.V = self.init_params.get("V", None)  # matrix of item factors
-        self.Z = self.init_params.get("Z", None)  # matrix of social network factors
+        # Training updates factors in place, so work on copies to keep init_params intact.
+        self.U, self.V, self.Z = (
+            None if self.init_params.get(name) is None else np.array(self.init_params[name])
+            for name in ("U", "V", "Z")
+        )
 
         if self.U is not None and self.U.shape[1] != self.k:
             raise ValueError("initial parameters U dimension error")

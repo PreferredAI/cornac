@@ -178,10 +178,11 @@ class LRPPM(Recommender):
 
         # Init params if provided
         self.init_params = {} if init_params is None else init_params
-        self.U = self.init_params.get("U", None)
-        self.I = self.init_params.get("I", None)
-        self.UA = self.init_params.get("UA", None)
-        self.IA = self.init_params.get("IA", None)
+        # Training updates factors in place, so work on copies to keep init_params intact.
+        self.U, self.I, self.UA, self.IA = (
+            None if self.init_params.get(name) is None else np.array(self.init_params[name])
+            for name in ("U", "I", "UA", "IA")
+        )
 
     def _init(self, train_set):
         n_users, n_items = train_set.num_users, train_set.num_items
@@ -481,15 +482,15 @@ class LRPPM(Recommender):
 
         return correct, skipped, loss, ranking_loss, r_loss
 
-    def score(self, u_idx, i_idx=None):
+    def score(self, user_idx, item_idx=None):
         """Predict the scores/ratings of a user for an item.
 
         Parameters
         ----------
-        u_idx: int, required
+        user_idx: int, required
             The index of the user for whom to perform score prediction.
 
-        i_idx: int, optional, default: None
+        item_idx: int, optional, default: None
             The index of the item for which to perform score prediction.
             If None, scores for all known items will be returned.
 
@@ -499,21 +500,21 @@ class LRPPM(Recommender):
             Relative scores that the user gives to the item or to all known items
 
         """
-        if i_idx is None:
-            if not self.knows_user(u_idx):
+        if item_idx is None:
+            if not self.knows_user(user_idx):
                 raise ScoreException(
-                    "Can't make score prediction for (user_id=%d" & u_idx
+                    "Can't make score prediction for (user_id=%d)" % user_idx
                 )
             
-            item_scores = self.I.dot(self.U[u_idx])
+            item_scores = self.I.dot(self.U[user_idx])
             return item_scores
         else:
-            if not (self.knows_user(u_idx) and self.knows_item(i_idx)):
+            if not (self.knows_user(user_idx) and self.knows_item(item_idx)):
                 raise ScoreException(
                     "Can't make score prediction for (user_id=%d, item_id=%d)"
-                    % (u_idx, i_idx)
+                    % (user_idx, item_idx)
                 )
-            item_score = self.I[i_idx].dot(self.U[u_idx])
+            item_score = self.I[item_idx].dot(self.U[user_idx])
             return item_score
 
     def rank(self, user_idx, item_indices=None, k=-1):

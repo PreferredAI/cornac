@@ -194,11 +194,12 @@ class CDL(Recommender, ANNMixin):
         )  # normalization
 
         # Build model
+        hidden_layers = self.autoencoder_structure or []
         layer_sizes = (
             [self.vocab_size]
-            + self.autoencoder_structure
+            + hidden_layers
             + [self.k]
-            + self.autoencoder_structure
+            + hidden_layers
             + [self.vocab_size]
         )
         tf.set_random_seed(self.seed)
