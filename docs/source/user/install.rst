@@ -51,6 +51,24 @@ Model dependencies
 ------------------
 
 Certain models in Cornac may require additional dependencies.
+PyTorch and TensorFlow can be installed together with Cornac:
+
+.. code-block:: bash
+
+    pip3 install "cornac[torch]"
+    pip3 install "cornac[tensorflow]"
+
+``cornac[tune]`` installs Optuna for ``OptunaSearch``, and ``cornac[serving]``
+installs Flask for the Cornac API service.
+
+``cornac[recommended]`` installs PyTorch, Optuna and ``transformers`` in one
+step, which is what most of the newer sequential and semantic ID models need
+to be trained and tuned:
+
+.. code-block:: bash
+
+    pip3 install "cornac[recommended]"
+
 The requirements.txt file shows what dependencies are required for each model.
 
 Take the model VAECF for example.
