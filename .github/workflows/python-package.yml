@@ -22,13 +22,13 @@ jobs:
       LIMIT_NUMPY_VERSION: 2.0.0
     steps:
     - name: Get number of CPU cores
-      uses: SimenB/github-actions-cpu-cores@v2
+      uses: SimenB/github-actions-cpu-cores@v3
       id: cpu-cores
 
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: Setup Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       id: pysetup
       with:
         python-version: ${{ matrix.python-version }}
