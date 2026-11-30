@@ -262,8 +262,9 @@ one, as in `Tuning hyper-parameters`_ below. Pass ``show_validation=False`` to
 Models receive the validation set during training too. Some use it, for
 example to stop early (the ``early_stopping`` option of NCF models and
 LightGCN) or to keep their best epoch (``model_selection="best"`` in GRU4Rec,
-SASRec and TIGER). Choose hyper-parameters on the validation set rather than the
-test set; `Tuning hyper-parameters`_ shows how.
+FPMC, SASRec, TransformerRec and TIGER; with ``patience``, the first four also
+stop when the validation score no longer improves). Choose hyper-parameters on
+the validation set rather than the test set; `Tuning hyper-parameters`_ shows how.
 
 Reading the results
 -------------------

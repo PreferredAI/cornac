@@ -65,6 +65,7 @@ class BERT4Rec(TransformerRec):
         val_eval_every=5,
         val_k=20,
         val_metric="recall",
+        patience=None,
     ):
         super().__init__(
             name=name,
@@ -93,4 +94,5 @@ class BERT4Rec(TransformerRec):
             val_eval_every=val_eval_every,
             val_k=val_k,
             val_metric=val_metric,
+            patience=patience,
         )
