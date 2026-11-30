@@ -75,6 +75,8 @@ A plain `pytest` does not run the tests in `tests/cornac/datasets/`, because the
 
 Open your pull request against the `master` branch and fill in the template.
 
+A reviewer gives each pull request one type label (`new model`, `new dataset`, `feature`, `performance`, `bug`, `docs`, `maintenance` or `breaking`), which sets its section in the release notes and the next version number. Area labels such as `models` and `datasets` are added automatically from the changed files.
+
 For a new model, say in the description where your implementation differs from the paper or the reference code, and show the result of its example, next to the number in the paper or of an existing model on the same data where there is one.
 
 Your pull request will be reviewed by Cornac maintainers.
