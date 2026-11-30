@@ -525,7 +525,7 @@ class LRPPM(Recommender):
             iids = np.repeat(range(n_items), num_top_aspects).reshape(n_items, num_top_aspects)
             top_aspect_scores = item_aspect_scores[iids, top_aspect_ids]
             known_item_scores = (
-                self.alpha * (top_aspect_scores * self.item_aspect_quality[iids, top_aspect_ids].A).mean(axis=1) * self.rating_scale
+                self.alpha * (top_aspect_scores * self.item_aspect_quality[iids, top_aspect_ids].toarray()).mean(axis=1) * self.rating_scale
                 + (1 - self.alpha) * self.I.dot(self.U[user_idx])
             )
 
