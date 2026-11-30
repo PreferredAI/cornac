@@ -451,11 +451,14 @@ class TIGER(NextItemRecommender, SemanticIDMixin):
                 if inc % 10 == 0 and cnt > 0:
                     progress_bar.set_postfix(loss=(total_loss / cnt))
 
+            logs = {"loss": total_loss / cnt} if cnt > 0 else {}
             if select_best and epoch_id % self.val_eval_every == 0:
                 score = self._validate(val_sessions, val_metric)
+                logs["val_score"] = score
                 if score > best_val:
                     best_val = score
                     best_state = {n: p.detach().clone() for n, p in self.model.state_dict().items()}
+            self.on_epoch_end(epoch_id, **logs)
 
         if best_state is not None:
             self.model.load_state_dict(best_state)

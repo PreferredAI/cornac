@@ -587,6 +587,7 @@ class DiffGRM(NextItemRecommender, SemanticIDMixin):
                 progress.set_postfix(loss=total_loss / n_batches)
             self.loss_history_.append(total_loss / n_batches)
 
+            logs = {"loss": total_loss / n_batches}
             if (
                 select_best
                 and epoch >= self.val_eval_start
@@ -594,6 +595,7 @@ class DiffGRM(NextItemRecommender, SemanticIDMixin):
             ):
                 self.model.eval()
                 value = self._validation_score(val_sessions)
+                logs["val_score"] = value
                 if value > best_value:
                     best_value = value
                     non_improving = 0
@@ -607,12 +609,13 @@ class DiffGRM(NextItemRecommender, SemanticIDMixin):
                 else:
                     non_improving += 1
                     self.wait = non_improving
-                    if (
-                        self.early_stopping_patience is not None
-                        and non_improving >= self.early_stopping_patience
-                    ):
-                        self.stopped_epoch = epoch
-                        break
+            self.on_epoch_end(epoch, **logs)
+            if (
+                self.early_stopping_patience is not None
+                and non_improving >= self.early_stopping_patience
+            ):
+                self.stopped_epoch = epoch
+                break
 
         if best_state is not None:
             self.model.load_state_dict(best_state)

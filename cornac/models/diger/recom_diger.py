@@ -186,7 +186,8 @@ class DIGER(NextItemRecommender, SemanticIDMixin):
                   "beams": self.n_beams, "patience": self.early_stopping_patience,
                   "seed": self.seed}
         selected, self.training_summary_ = train(
-            self.backend_, train_rows, val_rows, config=config, verbose=self.verbose)
+            self.backend_, train_rows, val_rows, config=config, verbose=self.verbose,
+            on_epoch_end=self.on_epoch_end)
         self.best_epoch, self.best_value = selected["epoch"], selected["ndcg@10"]
         self.codes_ = selected["catalog"].numpy().copy()
         self.sid_to_item_ = {tuple(code): item for item, code in enumerate(self.codes_[1:])}

@@ -506,8 +506,10 @@ class LETTER(TIGER):
                 count += len(batch)
             progress.set_postfix(loss=total_loss / count)
 
+            logs = {"loss": total_loss / count}
             if select_best and epoch % self.val_eval_every == 0:
                 val_loss = self._validation_loss(torch, val_sessions)
+                logs["val_score"] = -val_loss
                 if val_loss < best_loss:
                     best_loss = val_loss
                     best_state = {
@@ -517,11 +519,12 @@ class LETTER(TIGER):
                     non_improving = 0
                 else:
                     non_improving += 1
-                if (
-                    self.early_stopping_patience is not None
-                    and non_improving >= self.early_stopping_patience
-                ):
-                    break
+            self.on_epoch_end(epoch, **logs)
+            if (
+                self.early_stopping_patience is not None
+                and non_improving >= self.early_stopping_patience
+            ):
+                break
 
         self.best_val_loss = None if best_state is None else best_loss
         if best_state is not None:
