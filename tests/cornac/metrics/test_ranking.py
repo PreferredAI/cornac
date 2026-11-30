@@ -73,7 +73,8 @@ class TestRanking(unittest.TestCase):
         sndcg = SignedNDCG()
 
         self.assertEqual(sndcg.type, "ranking")
-        self.assertEqual(sndcg.name, "SignedNDCG@-1")
+        self.assertEqual(sndcg.name, "SignedNDCG@20")
+        self.assertEqual(sndcg.k, 20)
         self.assertEqual(sndcg.gamma, 1.0)
 
         gt_pos = np.asarray([0, 3])
@@ -103,6 +104,17 @@ class TestRanking(unittest.TestCase):
             with self.assertRaises(ValueError):
                 SignedNDCG(gamma=gamma)
 
+        for k in (0, -1, -5, True, False, 2.5, "3", None, [5, 10]):
+            with self.assertRaises(ValueError):
+                SignedNDCG(k=k)
+        self.assertEqual(SignedNDCG(k=np.int64(5)).name, "SignedNDCG@5")
+
+        all_neg_top = SignedNDCG(k=20).compute(
+            np.asarray([20]), np.arange(121), np.arange(20)
+        )
+        self.assertAlmostEqual(-np.sum(1.0 / np.log2(np.arange(20) + 2)), all_neg_top)
+        self.assertAlmostEqual(-7.0403, all_neg_top, places=4)
+
     def test_signed_ndcg_matches_reference(self):
         def reference_sndcg(topk_items, pos_items, neg_items, k=20, gamma=1.0):
             sdcg = 0.0
@@ -122,18 +134,17 @@ class TestRanking(unittest.TestCase):
             pd_rank = rng.permutation(n)
             gt_pos = np.flatnonzero(labels == 1)
             gt_neg = np.flatnonzero(labels == -1)
-            for k in (-1, 1, 5, 10):
+            for k in (1, 5, 10, 30):
                 for gamma in (0.0, 0.5, 1.0, 2.0):
-                    ref_k = n if k == -1 else k
                     expected = reference_sndcg(
-                        list(pd_rank), set(gt_pos), set(gt_neg), k=ref_k, gamma=gamma
+                        list(pd_rank), set(gt_pos), set(gt_neg), k=k, gamma=gamma
                     )
                     metric = SignedNDCG(k=k, gamma=gamma)
                     self.assertAlmostEqual(
                         expected, metric.compute(gt_pos, pd_rank, gt_neg)
                     )
             if len(gt_pos) > 0:
-                for k in (-1, 3):
+                for k in (3, 30):
                     self.assertAlmostEqual(
                         NDCG(k=k).compute(gt_pos, pd_rank),
                         SignedNDCG(k=k).compute(gt_pos, pd_rank),
