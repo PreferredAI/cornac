@@ -4,7 +4,8 @@ on:
   push:
     branches:
       - master
-  pull_request:
+  # pull_request_target lets the autolabeler label pull requests from forks
+  pull_request_target:
     types: [opened, reopened, synchronize]
 
 permissions:
