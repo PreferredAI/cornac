@@ -42,6 +42,7 @@ from .coe import COE
 from .companion import Companion
 from .comparer import ComparERObj
 from .comparer import ComparERSub
+from .contentvae import ContentVAE
 from .conv_mf import ConvMF
 from .crosscbr import CrossCBR
 from .ctr import CTR

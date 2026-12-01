@@ -140,6 +140,11 @@ VAE for Collaborative Filtering (VAECF)
 .. automodule:: cornac.models.vaecf.recom_vaecf
    :members:
 
+Whitened Residual Content-Aware VAE (ContentVAE)
+------------------------------------------------
+.. automodule:: cornac.models.contentvae.recom_contentvae
+   :members:
+
 Collaborative Variational Autoencoder (CVAE)
 --------------------------------------------
 .. automodule:: cornac.models.cvae.recom_cvae

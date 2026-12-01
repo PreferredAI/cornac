@@ -60,6 +60,8 @@
 
 [companion_example.py](companion_example.py) - Comparative Aspects and Opinions Ranking for Recommendation Explanations (Companion) with Amazon Toy and Games dataset.
 
+[contentvae_citeulike.py](contentvae_citeulike.py) - Whitened Residual Content-Aware Variational Autoencoder (ContentVAE) for warm-start and cold-start item recommendation on CiteULike.
+
 [conv_mf_example.py](conv_mf_example.py) - Convolutional Matrix Factorization (ConvMF) with MovieLens dataset.
 
 [ctr_example_citeulike.py](ctr_example_citeulike.py) - Collaborative Topic Regression (CTR) with CiteULike dataset.
