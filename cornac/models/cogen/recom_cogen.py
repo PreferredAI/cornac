@@ -14,11 +14,15 @@
 # ============================================================================
 
 import copy
+from collections import OrderedDict
+from numbers import Integral
 
 import numpy as np
 from tqdm.auto import trange
 
+from .cogen_config import COGEN_PAPER_CONFIG
 from ..recommender import BundleConstructionRecommender
+from ...data import BundleConstructionDataset, FeatureModality
 from ...exception import ScoreException
 from ...utils import get_rng
 
@@ -180,11 +184,6 @@ class CoGen(BundleConstructionRecommender):
     seed: int, optional, default: None
         Random seed.
 
-    References
-    ----------
-    * Yang, Y., Zhang, Q., Wang, S., Zhang, Y. and Wang, C. CoGen: A Two-Stage
-      Unified Multi-modal Framework for Bundle Construction via Discrete
-      Semantics Transfer. KDD 2026. https://doi.org/10.1145/3770855.3818008
     """
 
     def __init__(
@@ -224,7 +223,7 @@ class CoGen(BundleConstructionRecommender):
         optimizer="adam",
         learning_rate=1e-3,
         weight_decay=1e-5,
-        device="cpu",
+        device="cuda",
         trainable=True,
         verbose=False,
         seed=None,
@@ -614,3 +613,609 @@ def _check_choice(name, value, choices):
         raise ValueError(
             "{} must be one of {}, got {!r}".format(name, ", ".join(choices), value)
         )
+
+
+class CoGenGeneration(BundleConstructionRecommender):
+    """CoGen's two-stage, user-conditioned construction of four-item bundles.
+
+    Stage I learns completion and shared residual codebooks on full training
+    bundles. Stage II freezes the item codes, codebooks and pretrained user CF
+    features, initializes trainable pooling from Stage I, and trains four parallel
+    item slots with Hungarian matching and semantic anchoring.
+
+    Parameters
+    ----------
+    feature_dims: tuple of three positive ints, required
+        Media, text and CF widths of ``train_set.item_feature``.
+    stage1_config: dict, optional, default: None
+        Overrides of ``COGEN_PAPER_CONFIG`` for the internal ``CoGen``.
+        RQ and positive base/RQ epoch counts are required. Embedding width must
+        be divisible by four. Data, device, seed and standard flags are supplied
+        by this wrapper and must not appear here.
+    max_history: int, optional, default: None
+        None uses all eligible training bundles. A positive limit takes the
+        last bundles in stable bundle-index order, not chronological order.
+    epochs: int, default: 50
+        Number of Stage II epochs.
+    batch_size: int, default: 128
+        Number of leave-one-bundle-out examples per Stage II batch.
+    learning_rate: float, default: 5e-4
+        Stage II Adam learning rate.
+    weight_decay: float, default: 1e-5
+        Stage II L2 regularization through Adam's weight decay.
+    semantic_weight: float, default: 5.0
+        Weight of summed squared L2 error against matched frozen item channels,
+        as in Eq. 15; the complete per-bundle objective is batch-averaged.
+    val_every: int, default: 2
+        Select Stage II weights by validation B-Pre@1 every this many epochs,
+        including the final epoch. Without validation, keep final weights.
+    name: str, default: 'CoGenGeneration'
+        Model name.
+    device: str, default: 'cpu'
+        PyTorch device used for both stages.
+    trainable: bool, default: True
+        False reuses a fitted model, requiring identical item, instance and
+        owner mappings.
+    verbose: bool, default: False
+        Show progress and bundle filtering counts.
+    seed: int, optional, default: None
+        Seed for both stages, sampling and initialization.
+
+    Notes
+    -----
+    Use ``BundleConstructionEvaluation(input_ratio=0)`` and attach pretrained
+    owner vectors with ``attach_owner_features``. The owner namespace is separate
+    from Cornac's bundle-instance/user axis. Features must come from training-only
+    feedback. Owners without bundle history are supported through their CF vector.
+
+    Generator training excludes bundles shorter than four distinct items and
+    takes the first four items of longer bundles, in stable dataset order.
+    ``bundle_counts_`` reports these counts. Prepare validation/test targets as
+    exactly four distinct items before building the evaluation; prediction never
+    reads held-out targets or uses them as history. Ranking uses maximum slot log
+    probability. ``generate`` returns ranked bundles, and ``generation_metrics``
+    reports the paper's owner-averaged B-Pre/B-Rec at K=1 and 5.    
+    Use the published four-item generation splits for paper comparisons, so this
+    data preparation does not truncate training bundles.
+
+    RQ depth is inferred from Stage I. History padding is masked, and both
+    classification and semantic losses use the Hungarian-matched targets.
+    Stage II uses Adam, slot-specific MLP heads, and summed CE plus squared L2
+    loss. Head hidden width equals embedding width; the paper does not specify
+    it. Transformer depths/dropouts retain the existing choices, since the paper
+    does not specify them either. Generation uses a bounded beam over distinct
+    item sets.
+
+    """
+
+    def __init__(
+        self,
+        feature_dims=None,
+        stage1_config=None,
+        max_history=None,
+        epochs=50,
+        batch_size=128,
+        learning_rate=5e-4,
+        weight_decay=1e-5,
+        semantic_weight=5.0,
+        val_every=2,
+        name="CoGenGeneration",
+        device="cuda",
+        trainable=True,
+        verbose=False,
+        seed=None,
+    ):
+        super().__init__(name=name, trainable=trainable, verbose=verbose)
+        for key, value in (
+            ("max_history", max_history),
+            ("epochs", epochs),
+            ("batch_size", batch_size),
+            ("val_every", val_every),
+        ):
+            if key == "max_history" and value is None:
+                continue
+            if not isinstance(value, Integral) or isinstance(value, bool) or value <= 0:
+                raise ValueError("{} must be a positive integer".format(key))
+        if not np.isfinite(learning_rate) or learning_rate <= 0:
+            raise ValueError("learning_rate must be finite and positive")
+        if any(not np.isfinite(v) or v < 0 for v in (weight_decay, semantic_weight)):
+            raise ValueError(
+                "weight_decay and semantic_weight must be finite and nonnegative"
+            )
+        self.feature_dims = feature_dims
+        self.stage1_config = stage1_config
+        self.max_history = max_history
+        self.epochs = epochs
+        self.batch_size = batch_size
+        self.learning_rate = learning_rate
+        self.weight_decay = weight_decay
+        self.semantic_weight = semantic_weight
+        self.val_every = val_every
+        self.device = device
+        self.seed = seed
+
+    def fit(self, train_set, val_set=None):
+        """Train completion and generation using training-only bundle histories.
+
+        Parameters
+        ----------
+        train_set: BundleConstructionDataset
+            Full training bundles, empty construction queries, item features,
+            owner features attached by ``attach_owner_features``, and user-bundle
+            links to full training bundles.
+        val_set: BundleConstructionDataset, optional
+            Four-item targets for empty construction queries, used only to
+            select Stage II weights.
+
+        Returns
+        -------
+        self: CoGenGeneration
+            The fitted model.
+        """
+        if not self.trainable:
+            if not hasattr(self, "network_"):
+                raise ValueError(
+                    "fit with trainable=True before reusing CoGenGeneration"
+                )
+            if (
+                list(train_set.iid_map) != self.item_ids_
+                or list(train_set.uid_map) != self.instance_ids_
+                or list(train_set.owner_map) != self.owner_ids_
+            ):
+                raise ValueError(
+                    "a fitted generator requires identical item, instance and owner mappings"
+                )
+            super().fit(train_set, val_set)
+            self.network_.eval()
+            return self
+        super().fit(train_set, val_set)
+        config = dict(COGEN_PAPER_CONFIG)
+        config.update(self.stage1_config or {})
+        if (
+            not config.get("use_rq", True)
+            or min(config["base_epochs"], config["rq_epochs"]) <= 0
+        ):
+            raise ValueError("CoGenGeneration requires continuous and RQ training")
+        if config["emb_size"] % 4:
+            raise ValueError("Stage II embedding width must be divisible by four")
+        stage1 = CoGen(
+            feature_dims=self.feature_dims,
+            device=self.device,
+            seed=self.seed,
+            verbose=self.verbose,
+            **config,
+        )
+        self.item_ids_ = list(self.iid_map)
+        self.instance_ids_ = list(self.uid_map)
+        self.owner_ids_ = list(train_set.owner_map)
+        owners = self._owner_features(train_set, config["emb_size"])
+        stage1_set = self._prepare_data(train_set)
+        validation = self._validation_targets(val_set)
+
+        import torch
+
+        from .cogen import CoGenGenerator
+
+        self.rng = get_rng(self.seed)
+        target_device = torch.device(self.device)
+        devices = [target_device] if target_device.type == "cuda" else []
+        with torch.random.fork_rng(devices=devices, enabled=self.seed is not None):
+            if self.seed is not None:
+                torch.manual_seed(self.seed)
+            stage1.callbacks = [self._stage1_epoch_end]
+            stage1.fit(stage1_set)
+            with torch.no_grad():
+                network = stage1.network
+                _, codes, _ = network.quantizer(network.encoder.forward_all())
+                codebooks = torch.stack(
+                    [level.embeddings.weight for level in network.quantizer.levels]
+                )
+                self.network_ = CoGenGenerator(
+                    codes, codebooks, torch.as_tensor(owners), network.bundle_pool
+                ).to(target_device)
+            self._train_generation(validation, stage1._epoch)
+        return self
+
+    def _stage1_epoch_end(self, model, epoch, logs):
+        self.on_epoch_end(epoch, **logs)
+
+    def _owner_features(self, train_set, dim):
+        modality = getattr(train_set, "owner_feature", None)
+        if modality is None or modality.features is None or modality.ids is None:
+            raise ValueError(
+                "use attach_owner_features(evaluation, FeatureModality(...))"
+            )
+        if list(modality.ids) != list(train_set.owner_map):
+            raise ValueError("owner_feature ids must be aligned to owner_map")
+        features = np.asarray(modality.features, dtype=np.float32)
+        if (
+            features.shape != (train_set.num_owners, dim)
+            or not np.isfinite(features).all()
+        ):
+            raise ValueError(
+                "owner_feature must be a finite matrix of shape ({}, {})".format(
+                    train_set.num_owners, dim
+                )
+            )
+        return features
+
+    def _prepare_data(self, train_set):
+        partial = set(train_set.partial_bundles.tolist())
+        self.query_owners_ = {}
+        for idx in partial:
+            given = train_set.bundle_items(idx) if idx < train_set.num_users else []
+            owner = int(train_set.owner_indices[idx])
+            if len(given) or not 0 <= owner < train_set.num_owners:
+                raise ValueError(
+                    "generation requires empty queries with a known owner (input_ratio=0)"
+                )
+            self.query_owners_[idx] = owner
+        full = {
+            int(idx): list(dict.fromkeys(train_set.bundle_items(int(idx)).tolist()))
+            for idx in np.unique(train_set.uir_tuple[0])
+            if int(idx) not in partial
+        }
+        self.bundle_counts_ = dict(
+            total=len(full),
+            stage1_excluded=sum(len(b) < 2 for b in full.values()),
+            generation_excluded=sum(len(b) < 4 for b in full.values()),
+            generation_truncated=sum(len(b) > 4 for b in full.values()),
+        )
+        if self.verbose:
+            print("CoGen training bundle counts: {}".format(self.bundle_counts_))
+        eligible = {idx for idx, items in full.items() if len(items) >= 4}
+        self.bundle_items_ = np.full(
+            (self.total_users, 4), self.total_items, dtype=np.int64
+        )
+        for idx in eligible:
+            self.bundle_items_[idx] = full[idx][:4]
+        links = train_set.user_bundle_matrix
+        if links is None or links.shape != (train_set.num_owners, self.total_users):
+            raise ValueError("generation requires owner-to-training-bundle links")
+        links = links.tocsr()
+        start = -self.max_history if self.max_history is not None else 0
+        self.histories_ = [
+            np.array(
+                sorted(set(links.getrow(owner).indices) & eligible)[start:],
+                dtype=np.int64,
+            )
+            for owner in range(train_set.num_owners)
+        ]
+        self.samples_ = [
+            (owner, int(idx))
+            for owner, history in enumerate(self.histories_)
+            for idx in history
+        ]
+        if not self.samples_:
+            raise ValueError(
+                "generation needs an owned training bundle with at least four distinct items"
+            )
+        rows = [
+            (self.instance_ids_[idx], self.item_ids_[item])
+            for idx, items in full.items()
+            if len(items) >= 2
+            for item in items
+        ]
+        dataset = BundleConstructionDataset.build(
+            rows, global_iid_map=OrderedDict(self.iid_map), seed=self.seed
+        )
+        dataset.add_modalities(item_feature=train_set.item_feature)
+        return dataset
+
+    def _validation_targets(self, val_set):
+        if val_set is None:
+            return None
+        if dict(val_set.uid_map) != dict(self.uid_map) or dict(val_set.iid_map) != dict(
+            self.iid_map
+        ):
+            raise ValueError(
+                "validation must share the training instance and item mappings"
+            )
+        owners, targets = [], []
+        for idx in np.unique(val_set.uir_tuple[0]):
+            items = np.unique(val_set.bundle_items(int(idx)))
+            if len(items) != 4:
+                raise ValueError(
+                    "prepare validation/test targets as exactly four distinct items"
+                )
+            owners.append(self._owner(int(idx)))
+            targets.append(items)
+        return np.array(owners), np.array(targets)
+
+    def _history_batch(self, owners, targets=None):
+        import torch
+
+        rows = []
+        for row, owner in enumerate(owners):
+            history = self.histories_[owner]
+            if targets is not None:
+                history = history[history != targets[row]]
+            rows.append(history)
+        width = max(1, max(map(len, rows)))
+        items = np.full((len(rows), width, 4), self.total_items, dtype=np.int64)
+        for row, history in enumerate(rows):
+            items[row, : len(history)] = self.bundle_items_[history]
+        return torch.as_tensor(items, device=self.network_.item_codes.device)
+
+    def _train_generation(self, validation, stage1_epochs):
+        import torch
+
+        from .cogen import matched_loss
+
+        network = self.network_
+        device = network.item_codes.device
+        optimizer = torch.optim.Adam(
+            network.parameters(), lr=self.learning_rate, weight_decay=self.weight_decay
+        )
+        samples = np.asarray(self.samples_, dtype=np.int64)
+        best_score, best_state = -np.inf, None
+        for epoch in trange(self.epochs, desc="generation", disable=not self.verbose):
+            network.train()
+            total = 0.0
+            order = self.rng.permutation(len(samples))
+            for start in range(0, len(order), self.batch_size):
+                owners, targets = samples[order[start : start + self.batch_size]].T
+                history = self._history_batch(owners, targets)
+                target_ids = torch.as_tensor(self.bundle_items_[targets], device=device)
+                logits, generated = network(
+                    torch.as_tensor(owners, device=device), history
+                )
+                loss, _, _ = matched_loss(
+                    logits,
+                    generated,
+                    target_ids,
+                    network.item_vectors(target_ids),
+                    self.semantic_weight,
+                )
+                if not torch.isfinite(loss):
+                    raise ValueError("CoGen generation loss is not finite")
+                optimizer.zero_grad()
+                loss.backward()
+                optimizer.step()
+                total += loss.item() * len(owners)
+            logs = dict(stage="generation", loss=total / len(samples))
+            if validation is not None and (
+                (epoch + 1) % self.val_every == 0 or epoch + 1 == self.epochs
+            ):
+                score = self._validate(validation)
+                logs["val_score"] = score
+                if score > best_score:
+                    best_score = score
+                    best_state = {
+                        key: value.detach().cpu().clone()
+                        for key, value in network.state_dict().items()
+                    }
+            self.on_epoch_end(stage1_epochs + epoch + 1, **logs)
+        if best_state is not None:
+            network.load_state_dict(best_state)
+        network.eval()
+
+    def _validate(self, validation):
+        return self._bundle_metrics(validation, (1,))["B-Pre@1"]
+
+    def _bundle_metrics(self, targets, cutoffs):
+        import torch
+
+        owners, truths = targets
+        unique_owners = np.unique(owners)
+        metrics = {f"B-{name}@{k}": 0.0 for k in cutoffs for name in ("Pre", "Rec")}
+        if not len(unique_owners):
+            raise ValueError("generation metrics need held-out bundles with owners")
+        self.network_.eval()
+        with torch.no_grad():
+            for start in range(0, len(unique_owners), self.batch_size):
+                batch = unique_owners[start : start + self.batch_size]
+                history = self._history_batch(batch)
+                logits = (
+                    self.network_(
+                        torch.as_tensor(batch, device=history.device), history
+                    )[0]
+                    .cpu()
+                    .numpy()
+                )
+                for owner, scores in zip(batch, logits):
+                    bundles = self._generate(scores, max(cutoffs), 4)
+                    ground_truth = truths[owners == owner]
+                    hits = np.stack(
+                        [np.isin(ground_truth, bundle).sum(1) for bundle in bundles]
+                    )
+                    similarity = hits / (8 - hits)
+                    for k in cutoffs:
+                        top = similarity[:k]
+                        metrics[f"B-Pre@{k}"] += top.max(1).sum() / k
+                        metrics[f"B-Rec@{k}"] += top.max(0).mean()
+        return {name: value / len(unique_owners) for name, value in metrics.items()}
+
+    def _owner(self, user_idx):
+        if not isinstance(user_idx, Integral) or user_idx not in self.query_owners_:
+            raise ScoreException(
+                "unknown or nonempty construction query: {}".format(user_idx)
+            )
+        return self.query_owners_[user_idx]
+
+    def _slot_scores(self, user_idx):
+        import torch
+
+        if not hasattr(self, "network_"):
+            raise ValueError("CoGenGeneration has not been fitted")
+        owner = self._owner(user_idx)
+        history = self._history_batch([owner])
+        with torch.no_grad():
+            logits = self.network_(
+                torch.tensor([owner], device=history.device), history
+            )[0]
+            return logits[0].log_softmax(-1).cpu().numpy()
+
+    @staticmethod
+    def _generate(scores, k, size):
+        if not isinstance(k, Integral) or isinstance(k, bool) or k <= 0:
+            raise ValueError("k must be a positive integer")
+        log_probs = scores - np.logaddexp.reduce(scores, axis=-1, keepdims=True)
+        # Keep the search identical for the paper's K=1 and K=5 cutoffs.
+        width = max(5, k) * 4
+        candidates = np.argsort(-log_probs[:size], axis=1, kind="stable")[
+            :, : width + size
+        ]
+        beam = {(): 0.0}
+        # shortcut: bounded beam approximates top-K sets; use exact search if optimality is required.
+        for row, options in zip(log_probs[:size], candidates):
+            extended = {}
+            for chosen, score in beam.items():
+                for item in options:
+                    if item not in chosen:
+                        key = tuple(sorted((*chosen, int(item))))
+                        value = score + float(row[item])
+                        if value > extended.get(key, -np.inf):
+                            extended[key] = value
+            beam = dict(
+                sorted(extended.items(), key=lambda pair: (-pair[1], pair[0]))[:width]
+            )
+        return np.asarray(list(beam)[:k], dtype=np.int64).reshape(-1, size)
+
+    def generate(self, user_idx, k=5):
+        """Generate ranked four-item sets for one user's construction query.
+
+        Parameters
+        ----------
+        user_idx: int
+            Empty bundle-instance query; its owner supplies the history.
+        k: int, default: 5
+            Maximum number of distinct bundles to return. Items may be shared
+            between different bundles, but not repeated within one bundle.
+
+        Returns
+        -------
+        bundles: numpy.ndarray
+            At most ``k`` distinct bundles, each containing four sorted item IDs.
+            Ranked by the best summed slot log probability retained by the beam.
+        """
+        return self._generate(self._slot_scores(user_idx), k, 4)
+
+    def generation_metrics(self, test_set, k=(1, 5)):
+        """Compute Eqs. 19-20 with all targets grouped by owner.
+
+        Parameters
+        ----------
+        test_set: BundleConstructionDataset
+            Four-item targets sharing the fitted instance and item mappings.
+        k: int or sequence of ints, default: (1, 5)
+            Positive bundle-ranking cutoffs. Missing recommendations contribute
+            zero to precision when fewer than K distinct bundles are available.
+
+        Returns
+        -------
+        metrics: dict
+            B-Pre@K and B-Rec@K, macro-averaged over owners, not target instances.
+        """
+        cutoffs = (k,) if isinstance(k, Integral) else tuple(k)
+        if not cutoffs or any(
+            not isinstance(v, Integral) or isinstance(v, bool) or v <= 0
+            for v in cutoffs
+        ):
+            raise ValueError("generation metric cutoffs must be positive integers")
+        cutoffs = tuple(dict.fromkeys(cutoffs))
+        return self._bundle_metrics(self._validation_targets(test_set), cutoffs)
+
+    def score(self, user_idx, item_idx=None):
+        """Score catalog items by their maximum log probability across slots.
+
+        Parameters
+        ----------
+        user_idx: int
+            Index of an empty bundle query with a known owner.
+        item_idx: int, optional
+            Item index; None returns scores for the whole catalog.
+
+        Returns
+        -------
+        scores: float or numpy.ndarray
+            One item score or an array of shape ``(total_items,)``.
+        """
+        if item_idx is not None and (
+            not isinstance(item_idx, Integral) or not 0 <= item_idx < self.total_items
+        ):
+            raise ScoreException("unknown item: {}".format(item_idx))
+        scores = self._slot_scores(user_idx).max(axis=0)
+        return scores if item_idx is None else float(scores[item_idx])
+
+    def construct(self, user_idx, input_items, size, **kwargs):
+        """Generate one item set for an empty input bundle using the set beam.
+
+        Parameters
+        ----------
+        user_idx: int
+            Index of an empty bundle query with a known owner.
+        input_items: array-like
+            Must be empty; this model implements construction from scratch.
+        size: int
+            Number of items to return, between zero and four.
+
+        Returns
+        -------
+        items: numpy.ndarray
+            ``size`` distinct catalog item indices.
+        """
+        if len(input_items):
+            raise ValueError("CoGenGeneration requires an empty input bundle")
+        if (
+            not isinstance(size, Integral)
+            or isinstance(size, bool)
+            or not 0 <= size <= 4
+        ):
+            raise ValueError("size must be an integer between zero and four")
+        if size == 0:
+            return np.empty(0, dtype=np.int64)
+        return self._generate(self._slot_scores(user_idx), 1, size)[0]
+
+    def __getstate__(self):
+        """Save the generator on CPU so GPU-trained models can load on CPU."""
+        state = self.__dict__.copy()
+        if "network_" in state:
+            state["network_"] = copy.deepcopy(state["network_"]).cpu()
+        return state
+
+
+def attach_owner_features(evaluation, owner_feature):
+    """Attach owner-aligned CF features to an already-built evaluation.
+
+    Parameters
+    ----------
+    evaluation: BundleConstructionEvaluation
+        Built evaluation whose splits share an owner map. Reattach features
+        after rebuilding the evaluation.
+    owner_feature: FeatureModality
+        Dense CF features with explicit raw owner IDs. Extra owners are allowed;
+        every owner in the evaluation must have a row.
+
+    Returns
+    -------
+    evaluation: BundleConstructionEvaluation
+        The same evaluation with ``owner_feature`` attached to its datasets.
+    """
+    if not isinstance(evaluation.train_set, BundleConstructionDataset):
+        raise ValueError(
+            "build a BundleConstructionEvaluation before attaching features"
+        )
+    if not isinstance(owner_feature, FeatureModality):
+        raise ValueError("owner_feature must be a FeatureModality")
+    features, ids = owner_feature.features, owner_feature.ids
+    if features is None or ids is None:
+        raise ValueError("owner_feature needs features and explicit owner ids")
+    features = np.asarray(features)
+    if features.ndim != 2 or len(ids) != len(features):
+        raise ValueError("owner_feature needs one id per dense feature row")
+    if len(set(ids)) != len(ids):
+        raise ValueError("owner_feature ids must be unique")
+    positions = {raw: i for i, raw in enumerate(ids)}
+    owners = list(evaluation.train_set.owner_map)
+    missing = [raw for raw in owners if raw not in positions]
+    if missing:
+        raise ValueError("owner_feature has no row for owners: {}".format(missing[:5]))
+    aligned = copy.copy(owner_feature)
+    aligned.features = features[[positions[raw] for raw in owners]].copy()
+    aligned.ids = owners
+    aligned.build()
+    for dataset in (evaluation.train_set, evaluation.val_set, evaluation.test_set):
+        if dataset is not None:
+            dataset.owner_feature = aligned
+    return evaluation

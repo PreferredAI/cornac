@@ -19,11 +19,6 @@ Usage::
     from cornac.models.cogen import CoGen, COGEN_PAPER_POG_CONFIG
 
     model = CoGen(feature_dims=(768, 768, 64), **COGEN_PAPER_POG_CONFIG, seed=1)
-
-``COGEN_PAPER_*`` follows the paper and ``COGEN_RELEASE_*`` the released code
-(y2q109/CoGen at 0b9c65f0). Values the paper does not give come from the
-released code in both, except ``kmeans_iters``: the released k-means has no
-iteration limit.
 """
 
 _COGEN_CONFIG = dict(

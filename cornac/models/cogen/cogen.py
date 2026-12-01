@@ -12,14 +12,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-"""Neural modules for CoGen (Yang et al., KDD 2026), stage I."""
+"""Completion, residual quantization and generation modules for CoGen."""
+
+import copy
 
 import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from scipy.optimize import linear_sum_assignment
 
 N_CHANNELS = 4
+N_SLOTS = 4
 EPS = 1e-9
 
 
@@ -404,3 +408,96 @@ def pad(rows, width, value):
         row = row[:width]
         out[i, : len(row)] = row
     return out
+
+class CoGenGenerator(nn.Module):
+    """Frozen RQ features, a user/history encoder, and parallel item slots."""
+
+    def __init__(self, item_codes, codebooks, owner_features, bundle_pool):
+        super().__init__()
+        self.num_items = len(item_codes)
+        self.dim = codebooks.shape[-1]
+        padding = item_codes.new_full((1, N_CHANNELS, item_codes.shape[-1]), -1)
+        self.register_buffer("item_codes", torch.cat((item_codes.detach(), padding)))
+        self.register_buffer("codebooks", codebooks.detach().clone())
+        self.register_buffer("owner_features", owner_features.detach().clone())
+        self.bundle_pool = copy.deepcopy(bundle_pool)
+        self.bundle_pool.requires_grad_(True)
+        self.channel_embeddings = nn.Embedding(N_CHANNELS, self.dim)
+        encoder_layer = nn.TransformerEncoderLayer(
+            self.dim, 4, dim_feedforward=self.dim, dropout=0.0, batch_first=True
+        )
+        self.history_encoder = nn.TransformerEncoder(
+            encoder_layer, num_layers=3, enable_nested_tensor=False
+        )
+        self.slot_queries = nn.Parameter(torch.randn(1, N_SLOTS, self.dim))
+        decoder_layer = nn.TransformerDecoderLayer(self.dim, 4, batch_first=True)
+        self.decoder = nn.TransformerDecoder(decoder_layer, num_layers=3)
+        self.heads = nn.ModuleList(
+            [
+                mlp(N_CHANNELS * self.dim, self.dim, self.num_items)
+                for _ in range(N_SLOTS)
+            ]
+        )
+
+    def item_vectors(self, item_ids):
+        """Reconstruct channels from all RQ levels, zeroing padding items."""
+        codes = self.item_codes[item_ids]
+        vectors = self.codebooks.new_zeros(*codes.shape[:-1], self.dim)
+        for depth, codebook in enumerate(self.codebooks):
+            vectors = vectors + F.embedding(codes[..., depth].clamp_min(0), codebook)
+        return vectors.masked_fill((item_ids == self.num_items)[..., None, None], 0)
+
+    def forward(self, owners, history):
+        """Return item logits (B, 4, catalog) and channel vectors (B, 4, 4, D).
+
+        ``history`` contains item IDs with shape (B, history length, items per
+        bundle); ``num_items`` marks padding. No history positions are encoded.
+        """
+        batch, length, width = history.shape
+        channels = self.channel_embeddings.weight
+        memory = self.owner_features[owners].unsqueeze(1)
+        memory_mask = torch.zeros(batch, 1, dtype=torch.bool, device=history.device)
+        if length:
+            padding = history == self.num_items
+            items = self.item_vectors(history)
+            pooled = torch.stack(
+                [
+                    pool(
+                        items[:, :, :, c].reshape(batch * length, width, self.dim),
+                        padding.reshape(batch * length, width),
+                    )
+                    for c, pool in enumerate(self.bundle_pool)
+                ],
+                dim=1,
+            ).reshape(batch, length, N_CHANNELS, self.dim)
+            history_tokens = (pooled + channels).reshape(batch, -1, self.dim)
+            memory = torch.cat((memory, history_tokens), dim=1)
+            history_mask = padding.all(-1).unsqueeze(-1).expand(-1, -1, N_CHANNELS)
+            memory_mask = torch.cat((memory_mask, history_mask.reshape(batch, -1)), 1)
+        memory = self.history_encoder(memory, src_key_padding_mask=memory_mask)
+        queries = self.slot_queries.unsqueeze(2) + channels
+        queries = queries.expand(batch, -1, -1, -1).reshape(batch, -1, self.dim)
+        generated = self.decoder(
+            queries, memory, memory_key_padding_mask=memory_mask
+        ).reshape(batch, N_SLOTS, N_CHANNELS, self.dim)
+        flat = generated.flatten(2)
+        logits = torch.stack([head(flat[:, s]) for s, head in enumerate(self.heads)], 1)
+        return logits, generated
+
+
+def matched_loss(logits, generated, targets, target_vectors, semantic_weight):
+    """Eq. 15: sum matched CE and squared L2 errors per bundle, then batch-mean."""
+    classification, semantic = [], []
+    for scores, vectors, ids, anchors in zip(
+        logits, generated, targets, target_vectors
+    ):
+        cost = -scores.detach().log_softmax(-1)[:, ids]
+        slots, matched = linear_sum_assignment(cost.cpu().numpy())
+        slots = torch.as_tensor(slots, device=scores.device)
+        matched = torch.as_tensor(matched, device=scores.device)
+        classification.append(
+            F.cross_entropy(scores[slots], ids[matched], reduction="sum")
+        )
+        semantic.append((vectors[slots] - anchors[matched].detach()).square().sum())
+    ce, squared_l2 = torch.stack(classification).mean(), torch.stack(semantic).mean()
+    return ce + semantic_weight * squared_l2, ce, squared_l2
