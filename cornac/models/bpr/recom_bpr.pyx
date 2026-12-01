@@ -140,7 +140,7 @@ class BPR(Recommender, ANNMixin):
         self.init_params = {} if init_params is None else init_params
         # Training updates factors in place, so work on copies to keep init_params intact.
         self.u_factors, self.i_factors, self.i_biases = (
-            None if self.init_params.get(name) is None else np.array(self.init_params[name])
+            None if self.init_params.get(name) is None else np.array(self.init_params[name], dtype=DTYPE, order="C")
             for name in ('U', 'V', 'Bi')
         )
     

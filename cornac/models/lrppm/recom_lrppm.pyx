@@ -180,7 +180,7 @@ class LRPPM(Recommender):
         self.init_params = {} if init_params is None else init_params
         # Training updates factors in place, so work on copies to keep init_params intact.
         self.U, self.I, self.UA, self.IA = (
-            None if self.init_params.get(name) is None else np.array(self.init_params[name])
+            None if self.init_params.get(name) is None else np.array(self.init_params[name], dtype=np.float32, order="C")
             for name in ("U", "I", "UA", "IA")
         )
 
@@ -200,7 +200,7 @@ class LRPPM(Recommender):
             self.UA = uniform(UA_shape, random_state=self.rng)
         if self.IA is None:
             IA_shape = (n_aspects, self.n_factors)
-            self.IA = uniform(UA_shape, random_state=self.rng)
+            self.IA = uniform(IA_shape, random_state=self.rng)
 
     def _compute_quality_score(self, total_sentiment):
         return 1.0 / (1.0 + np.exp(-total_sentiment))

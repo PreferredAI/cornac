@@ -203,7 +203,7 @@ class Companion(Recommender):
         self.init_params = {} if init_params is None else init_params
         # Training updates factors in place, so work on copies to keep init_params intact.
         self.G1, self.G2, self.G3, self.U, self.I, self.A, self.O = (
-            None if self.init_params.get(name) is None else np.array(self.init_params[name])
+            None if self.init_params.get(name) is None else np.array(self.init_params[name], dtype=np.float32, order="C")
             for name in ("G1", "G2", "G3", "U", "I", "A", "O")
         )
 
@@ -1016,10 +1016,10 @@ class Companion(Recommender):
 
     def rank(self, user_idx, item_indices=None, k=-1):
         if self.alpha > 0 and self.n_top_aspects > 0:
+            n_items = self.train_set.num_items
             n_top_aspects = min(self.n_top_aspects, self.train_set.sentiment.num_aspects)
-            item_indices = item_indices if item_indices is not None else range(self.train_set.num_items)
+            item_indices = item_indices if item_indices is not None else range(n_items)
             item_indices = np.array(item_indices)
-            n_items = len(item_indices)
             ts1 = np.einsum("abc,a->bc", self.G1, self.U[user_idx])
             ts2 = np.einsum("bc,Mb->Mc", ts1, self.I[item_indices])
             ts3 = np.einsum("Mc,Nc->MN", ts2, self.A)

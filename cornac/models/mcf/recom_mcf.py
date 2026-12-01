@@ -105,7 +105,9 @@ class MCF(Recommender, ANNMixin):
         self.init_params = {} if init_params is None else init_params
         # Training updates factors in place, so work on copies to keep init_params intact.
         self.U, self.V, self.Z = (
-            None if self.init_params.get(name) is None else np.array(self.init_params[name])
+            None
+            if self.init_params.get(name) is None
+            else np.array(self.init_params[name], dtype=np.float64)
             for name in ("U", "V", "Z")
         )
 
