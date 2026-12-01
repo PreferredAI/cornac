@@ -1,10 +1,22 @@
-name: Publish Container Image
+name: Publish Docker Image
 
 on:
-  push:
-    tags:
-      - '*'
+  workflow_call:
+    inputs:
+      version:
+        description: Cornac version on PyPI
+        required: true
+        type: string
   workflow_dispatch:
+    inputs:
+      version:
+        description: Cornac version on PyPI
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: write
 
 jobs:
   docker:
@@ -15,16 +27,23 @@ jobs:
 
       - name: Prepare
         id: prep
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          TIME=$(date +%s)
-          VERSION=dev-$TIME
-          if [[ $GITHUB_REF == refs/tags/* ]]; then
-            VERSION=${GITHUB_REF#refs/tags/}
-            VERSION="${VERSION:1}"
-          fi
+          VERSION="${VERSION#v}"
           IMAGE="ghcr.io/preferredai/cornac-server"
-          echo ::set-output name=tagged_image::${IMAGE}:${VERSION},${IMAGE}:latest
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tagged_image=${IMAGE}:${VERSION},${IMAGE}:latest" >> "$GITHUB_OUTPUT"
         shell: bash
+
+      - name: Wait until the version is on PyPI
+        timeout-minutes: 15
+        env:
+          VERSION: ${{ steps.prep.outputs.version }}
+        run: |
+          until pip download --no-deps --no-cache-dir -d /tmp/cornac "cornac==${VERSION}"; do
+            sleep 30
+          done
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -45,6 +64,7 @@ jobs:
         with:
           context: .
           push: true
+          build-args: CORNAC_VERSION=${{ steps.prep.outputs.version }}
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.prep.outputs.tagged_image }}
           cache-from: type=gha

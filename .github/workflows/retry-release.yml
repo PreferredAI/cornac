@@ -1,0 +1,26 @@
+name: Retry Release
+
+on:
+  workflow_run:
+    workflows: [Publish Release]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    name: Rerun failed jobs
+    if: >-
+      github.event.workflow_run.event == 'release' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 5
+    runs-on: ubuntu-latest
+    # The wait timer of this environment delays the rerun
+    environment: retry-release
+    steps:
+    - name: Rerun failed jobs
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RUN_ID: ${{ github.event.workflow_run.id }}
+      run: gh run rerun "$RUN_ID" --failed --repo "$GITHUB_REPOSITORY"
