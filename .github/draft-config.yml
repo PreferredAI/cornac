@@ -32,39 +32,43 @@ template: |
   **Full Changelog**: https://github.com/$OWNER/$REPOSITORY/compare/$PREVIOUS_TAG...v$RESOLVED_VERSION
 
 categories:
+  - type: 'pre-exclude'
+    when:
+      label: 'skip-changelog'
   - title: '💥 Breaking Changes'
-    label: 'breaking'
+    semver-increment: 'major'
+    exclusive: true
+    when:
+      label: 'breaking'
   - title: '🧱 New Models'
-    label: 'new model'
+    semver-increment: 'minor'
+    exclusive: true
+    when:
+      label: 'new model'
   - title: '🗃️ New Datasets'
-    label: 'new dataset'
+    semver-increment: 'minor'
+    exclusive: true
+    when:
+      label: 'new dataset'
   - title: '🚀 Features'
-    label: 'feature'
+    semver-increment: 'minor'
+    exclusive: true
+    when:
+      label: 'feature'
   - title: '⚡ Performance'
-    label: 'performance'
+    exclusive: true
+    when:
+      label: 'performance'
   - title: '🐛 Bug Fixes'
-    label: 'bug'
+    exclusive: true
+    when:
+      label: 'bug'
   - title: '📝 Documentation'
-    label: 'docs'
+    exclusive: true
+    when:
+      label: 'docs'
   - title: '🔧 Maintenance'
-    label: 'maintenance'
+    exclusive: true
+    when:
+      label: 'maintenance'
   - title: '✅ Other changes'
-
-version-resolver:
-  major:
-    labels:
-      - 'breaking'
-  minor:
-    labels:
-      - 'new model'
-      - 'new dataset'
-      - 'feature'
-  patch:
-    labels:
-      - 'performance'
-      - 'bug'
-      - 'docs'
-      - 'maintenance'
-
-exclude-labels:
-  - 'skip-changelog'
