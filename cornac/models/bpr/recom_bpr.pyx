@@ -39,6 +39,27 @@ from ...utils.init_utils import zeros, uniform
 
 DTYPE = np.float32
 
+
+def copy_init_params(init_params, names):
+    """Copy the given arrays, in float64 if all of them are float64, otherwise in float32."""
+    given = {
+        name: np.asarray(init_params[name])
+        for name in names
+        if init_params.get(name) is not None
+    }
+    all_float64 = given and all(x.dtype == np.float64 for x in given.values())
+    dtype = np.float64 if all_float64 else DTYPE
+    return [
+        np.array(given[name], dtype=dtype, order="C") if name in given else None
+        for name in names
+    ]
+
+
+def init_dtype(*params):
+    """Type of the given arrays, float32 if there are none."""
+    return next((x.dtype for x in params if x is not None), DTYPE)
+
+
 cdef extern from "recom_bpr.h" namespace "recom_bpr" nogil:
     cdef int get_thread_num()
 
@@ -139,19 +160,17 @@ class BPR(Recommender, ANNMixin):
         # Init params if provided
         self.init_params = {} if init_params is None else init_params
         # Training updates factors in place, so work on copies to keep init_params intact.
-        self.u_factors, self.i_factors, self.i_biases = (
-            None if self.init_params.get(name) is None else np.array(self.init_params[name], dtype=DTYPE, order="C")
-            for name in ('U', 'V', 'Bi')
-        )
+        self.u_factors, self.i_factors, self.i_biases = copy_init_params(self.init_params, ('U', 'V', 'Bi'))
     
     def _init(self):
         n_users, n_items = self.total_users, self.total_items
+        dtype = init_dtype(self.u_factors, self.i_factors, self.i_biases)
 
         if self.u_factors is None:
-            self.u_factors = (uniform((n_users, self.k), random_state=self.rng, dtype=DTYPE) - 0.5) / self.k
+            self.u_factors = (uniform((n_users, self.k), random_state=self.rng, dtype=dtype) - 0.5) / self.k
         if self.i_factors is None:
-            self.i_factors = (uniform((n_items, self.k), random_state=self.rng, dtype=DTYPE) - 0.5) / self.k
-        self.i_biases = zeros(n_items, dtype=DTYPE) if self.i_biases is None or self.use_bias is False else self.i_biases
+            self.i_factors = (uniform((n_items, self.k), random_state=self.rng, dtype=dtype) - 0.5) / self.k
+        self.i_biases = zeros(n_items, dtype=dtype) if self.i_biases is None or self.use_bias is False else self.i_biases
 
     def _prepare_data(self, train_set):
         X = train_set.matrix # csr_matrix

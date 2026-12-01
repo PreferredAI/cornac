@@ -2,8 +2,8 @@ import unittest
 
 import numpy as np
 
-from cornac.data import Dataset
-from cornac.models import BPR, WBPR
+from cornac.data import Dataset, PurchaseViewDataset
+from cornac.models import BPR, MMMF, VEBPR, WBPR
 
 
 class TestBPRInitParams(unittest.TestCase):
@@ -45,6 +45,39 @@ class TestBPRInitParams(unittest.TestCase):
     def test_missing_params_are_still_random(self):
         model = self._model(BPR, {}).fit(self.train_set)
         self.assertEqual(model.u_factors.shape, (self.train_set.num_users, 5))
+
+    def test_float64_params_keep_their_type(self):
+        rng = np.random.RandomState(0)
+        # 1 + 1e-10 is 1 in float32
+        params = {name: rng.uniform(size=x.shape) for name, x in self.init_params.items()}
+        params["U"][0, 0] = 1 + 1e-10
+
+        for cls in (BPR, WBPR, MMMF):
+            for names in (("U", "V", "Bi"), ("U", "V"), ("U",)):
+                given = {name: params[name].copy(order="F") for name in names}
+                model = self._model(cls, given)
+                self.assertEqual(model.u_factors[0, 0], 1 + 1e-10)
+                model.fit(self.train_set)
+                for x in (model.u_factors, model.i_factors, model.i_biases, model.score(0)):
+                    self.assertEqual(x.dtype, np.float64)
+                for name in names:
+                    np.testing.assert_array_equal(given[name], params[name])
+
+        data = [(u, i, 1.0) for (u, i, _) in zip(*self.train_set.uir_tuple)]
+        train_set = PurchaseViewDataset.build(data, data)
+        for names in (("U", "V"), ("U",)):
+            model = self._model(VEBPR, {name: params[name] for name in names})
+            self.assertEqual(model.u_factor[0, 0], 1 + 1e-10)
+            model.fit(train_set)
+            for x in (model.u_factor, model.i_factor, model.score(0)):
+                self.assertEqual(x.dtype, np.float64)
+
+    def test_other_params_train_in_float32(self):
+        mixed = dict(self.init_params, V=self.init_params["V"].astype(np.float64))
+        for init_params in ({}, self.init_params, mixed):
+            model = self._model(BPR, init_params).fit(self.train_set)
+            for x in (model.u_factors, model.i_factors, model.i_biases):
+                self.assertEqual(x.dtype, np.float32)
 
 
 if __name__ == "__main__":
