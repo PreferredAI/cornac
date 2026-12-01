@@ -2,17 +2,27 @@ name-template: 'Cornac $RESOLVED_VERSION'
 tag-template: 'v$RESOLVED_VERSION'
 autolabeler:
   - label: 'docs'
-    files:
-      - '*.md'
     branch:
       - '/docs{0,1}\/.+/'
+  - label: 'skip-changelog'
+    title:
+      - '/^chore: bump version/i'
   - label: 'models'
     files:
-      - '/cornac/models/*.py'
-      - '/cornac/models/**/*.py'
+      - '/cornac/models/'
   - label: 'datasets'
     files:
-      - '/cornac/datasets/*.py'
+      - '/cornac/datasets/'
+  - label: 'evaluation'
+    files:
+      - '/cornac/eval_methods/'
+      - '/cornac/metrics/'
+      - '/cornac/experiment/'
+  - label: 'installation'
+    files:
+      - '/setup.py'
+      - '/pyproject.toml'
+      - '/.github/workflows/python-publish.yml'
 
 template: |
   # What's Changed
@@ -24,20 +34,21 @@ template: |
 categories:
   - title: '💥 Breaking Changes'
     label: 'breaking'
-  - title: '🧱 Models'
-    label: 'models'
-  - title: '🗃️ Datasets'
-    label: 'datasets'
+  - title: '🧱 New Models'
+    label: 'new model'
+  - title: '🗃️ New Datasets'
+    label: 'new dataset'
   - title: '🚀 Features'
     label: 'feature'
+  - title: '⚡ Performance'
+    label: 'performance'
   - title: '🐛 Bug Fixes'
     label: 'bug'
   - title: '📝 Documentation'
     label: 'docs'
+  - title: '🔧 Maintenance'
+    label: 'maintenance'
   - title: '✅ Other changes'
-  - title: '💯 Dependency Updates'
-    label: 'dependencies'
-    collapse-after: 5
 
 version-resolver:
   major:
@@ -45,15 +56,15 @@ version-resolver:
       - 'breaking'
   minor:
     labels:
+      - 'new model'
+      - 'new dataset'
       - 'feature'
-      - 'models'
-      - 'datasets'
   patch:
     labels:
+      - 'performance'
       - 'bug'
-      - 'maintenance'
       - 'docs'
-      - 'dependencies'
+      - 'maintenance'
 
 exclude-labels:
   - 'skip-changelog'
