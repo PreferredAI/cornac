@@ -6,7 +6,7 @@ how to add the extra packages that some models need.
 
 Install Python
 --------------
-Cornac supports Python 3.10 or newer. If you have not done so, go to the official `Python download page <https://www.python.org/downloads/>`_.
+Cornac supports Python 3.11 or newer. If you have not done so, go to the official `Python download page <https://www.python.org/downloads/>`_.
 
 Install Cornac
 --------------

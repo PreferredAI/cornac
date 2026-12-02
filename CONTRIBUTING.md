@@ -8,7 +8,7 @@ This page sums up what we check when we review a pull request. The [Contributors
 
 ## Development Setup
 
-Cornac needs Python 3.10 or newer and a C++ compiler, because parts of it are written in Cython. In a clone of your fork, run:
+Cornac needs Python 3.11 or newer and a C++ compiler, because parts of it are written in Cython. In a clone of your fork, run:
 
 ```bash
 python -m venv venv
