@@ -29,7 +29,7 @@ import torch
 
 
 def sample_triplet(X, batch_size):
-    sampled_data = np.zeros((batch_size, 3), dtype=np.int)
+    sampled_data = np.zeros((batch_size, 3), dtype=np.int64)
 
     count = 0
     while count < batch_size:

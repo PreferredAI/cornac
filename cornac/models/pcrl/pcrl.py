@@ -392,7 +392,7 @@ class PCRL_:
                 _, l = self.sess.run([train, loss], feed_dict=feed_dict)
                 del (EE, z_c)
             for idx in train_set.item_iter(2 * self.batch_size, shuffle=False):
-                batch_C = self.aux_data[idx].A
+                batch_C = self.aux_data[idx].toarray()
                 self.Ls[idx], self.Lr[idx] = self.sess.run(
                     [alpha, beta], feed_dict={C: batch_C}
                 )

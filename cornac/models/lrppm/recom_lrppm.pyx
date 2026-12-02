@@ -199,7 +199,7 @@ class LRPPM(Recommender):
             self.UA = uniform(UA_shape, random_state=self.rng)
         if self.IA is None:
             IA_shape = (n_aspects, self.n_factors)
-            self.IA = uniform(UA_shape, random_state=self.rng)
+            self.IA = uniform(IA_shape, random_state=self.rng)
 
     def _compute_quality_score(self, total_sentiment):
         return 1.0 / (1.0 + np.exp(-total_sentiment))
@@ -502,7 +502,7 @@ class LRPPM(Recommender):
         if i_idx is None:
             if not self.knows_user(u_idx):
                 raise ScoreException(
-                    "Can't make score prediction for (user_id=%d" & u_idx
+                    "Can't make score prediction for (user_id=%d)" % u_idx
                 )
             
             item_scores = self.I.dot(self.U[u_idx])

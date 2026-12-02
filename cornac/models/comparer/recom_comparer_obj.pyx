@@ -208,7 +208,7 @@ class ComparERObj(Recommender):
         self._init_params(train_set)
 
         if not self.trainable:
-            return
+            return self
 
         (A, X, Y, earlier_indices, later_indices, aspect_indices, pair_counts) = self._build_matrices(train_set)
         A_user_counts = np.ediff1d(A.indptr)
@@ -227,6 +227,8 @@ class ComparERObj(Recommender):
                       Y.data, Y_iids, Y.indices, Y_item_counts, Y_aspect_counts,
                       earlier_indices, later_indices, aspect_indices, pair_counts,
                       self.U1, self.U2, self.V, self.H1, self.H2)
+
+        return self
 
     def _init_params(self, train_set):
         from ...utils import get_rng

@@ -37,6 +37,7 @@ class CDR(Recommender, ANNMixin):
     autoencoder_structure: list, default: None
         The number of neurons of encoder/decoder layer for SDAE.
         For example, autoencoder_structure = [200], the SDAE structure will be [vocab_size, 200, k, 200, vocab_size]
+        With None, the SDAE structure will be [vocab_size, k, vocab_size].
 
     act_fn: str, default: 'relu'
         Name of the activation function used for the auto-encoder.
@@ -180,11 +181,12 @@ class CDR(Recommender, ANNMixin):
         )  # normalization
 
         # Build model
+        hidden_layers = list(self.autoencoder_structure or [])
         layer_sizes = (
             [self.vocab_size]
-            + self.autoencoder_structure
+            + hidden_layers
             + [self.k]
-            + self.autoencoder_structure
+            + hidden_layers
             + [self.vocab_size]
         )
         tf.set_random_seed(self.seed)

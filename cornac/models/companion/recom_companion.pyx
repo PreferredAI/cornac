@@ -994,7 +994,7 @@ class Companion(Recommender):
         if i_idx is None:
             if self.is_unknown_user(u_idx):
                 raise ScoreException(
-                    "Can't make score prediction for (user_id=%d" & u_idx
+                    "Can't make score prediction for (user_id=%d)" % u_idx
                 )
             tensor_value1 = np.einsum(
                 "abc,Ma->Mbc",
