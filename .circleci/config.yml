@@ -7,7 +7,7 @@ orbs:
 jobs:
   build-and-test: 
     docker:
-      - image: cimg/python:3.10.2
+      - image: cimg/python:3.14
         environment:
           LIMIT_NUMPY_VERSION: 2.0.0
     steps:
