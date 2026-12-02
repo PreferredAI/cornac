@@ -30,7 +30,6 @@ import numpy as np
 cimport numpy as np
 from tqdm.auto import trange
 
-from .recom_bpr import copy_init_params, init_dtype
 from .recom_bpr cimport uniform_int_distribution, mt19937, has_non_zero, RNGVector
 from ..recommender import Recommender
 from ..recommender import ANNMixin, MEASURE_DOT
@@ -129,17 +128,16 @@ class VEBPR(Recommender, ANNMixin):
             self.num_threads = multiprocessing.cpu_count()
         # Init params if provided
         self.init_params = {} if init_params is None else init_params
-        # Training updates factors in place, so work on copies to keep init_params intact.
-        self.u_factor, self.i_factor = copy_init_params(self.init_params, ('U', 'V'))
+        self.u_factor = self.init_params.get('U', None)
+        self.i_factor = self.init_params.get('V', None)
 
     def _init(self):
         n_users, n_items = self.total_users, self.total_items
-        dtype = init_dtype(self.u_factor, self.i_factor)
 
         if self.u_factor is None:
-            self.u_factor = (uniform((n_users, self.k), random_state=self.rng, dtype=dtype) - 0.5) / self.k
+            self.u_factor = (uniform((n_users, self.k), random_state=self.rng, dtype=DTYPE) - 0.5) / self.k
         if self.i_factor is None:
-            self.i_factor = (uniform((n_items, self.k), random_state=self.rng, dtype=dtype) - 0.5) / self.k
+            self.i_factor = (uniform((n_items, self.k), random_state=self.rng, dtype=DTYPE) - 0.5) / self.k
 
     def _prepare_data(self, train_set):
         # X (purchase CSR) and V (view CSR, sorted indices, shape-matched)
@@ -356,7 +354,7 @@ class VEBPR(Recommender, ANNMixin):
             Relative scores that the user gives to the item or to all known items
         """
         if item_idx is None:
-            know_item_scores = np.zeros(self.i_factor.shape[0], dtype=self.i_factor.dtype)
+            know_item_scores = np.zeros(self.i_factor.shape[0], dtype=DTYPE)
             fast_dot(self.u_factor[user_idx], self.i_factor, know_item_scores)
             return know_item_scores
         else:

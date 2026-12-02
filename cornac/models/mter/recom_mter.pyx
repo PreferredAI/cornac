@@ -187,11 +187,13 @@ class MTER(Recommender):
 
         # Init params if provided
         self.init_params = {} if init_params is None else init_params
-        # Training updates factors in place, so work on copies to keep init_params intact.
-        self.G1, self.G2, self.G3, self.U, self.I, self.A, self.O = (
-            None if self.init_params.get(name) is None else np.array(self.init_params[name], dtype=np.float32, order="C")
-            for name in ("G1", "G2", "G3", "U", "I", "A", "O")
-        )
+        self.G1 = self.init_params.get("G1", None)
+        self.G2 = self.init_params.get("G2", None)
+        self.G3 = self.init_params.get("G3", None)
+        self.U = self.init_params.get("U", None)
+        self.I = self.init_params.get("I", None)
+        self.A = self.init_params.get("A", None)
+        self.O = self.init_params.get("O", None)
 
     def _init(self, train_set):
         n_users, n_items = train_set.num_users, train_set.num_items
@@ -672,15 +674,15 @@ class MTER(Recommender):
 
         return correct, skipped, loss, bpr_loss
 
-    def score(self, user_idx, item_idx=None):
+    def score(self, u_idx, i_idx=None):
         """Predict the scores/ratings of a user for an item.
 
         Parameters
         ----------
-        user_idx: int, required
+        u_idx: int, required
             The index of the user for whom to perform score prediction.
 
-        item_idx: int, optional, default: None
+        i_idx: int, optional, default: None
             The index of the item for which to perform score prediction.
             If None, scores for all known items will be returned.
 
@@ -690,23 +692,23 @@ class MTER(Recommender):
             Relative scores that the user gives to the item or to all known items
 
         """
-        if self.is_unknown_user(user_idx):
-            raise ScoreException("Can't make score prediction for user %d" % user_idx)
+        if self.is_unknown_user(u_idx):
+            raise ScoreException("Can't make score prediction for user %d" % u_idx)
 
-        if item_idx is not None and self.is_unknown_item(item_idx):
-            raise ScoreException("Can't make score prediction for item %d" % item_idx)
+        if i_idx is not None and self.is_unknown_item(i_idx):
+            raise ScoreException("Can't make score prediction for item %d" % i_idx)
 
-        if item_idx is None:
+        if i_idx is None:
             tensor_value1 = np.einsum(
                 "abc,Ma->Mbc",
                 self.G1,
-                self.U[user_idx, :].reshape(1, self.n_user_factors),
+                self.U[u_idx, :].reshape(1, self.n_user_factors),
             )
             tensor_value2 = np.einsum("Mbc,Nb->MNc", tensor_value1, self.I)
             item_scores = np.einsum("MNc,c->MN", tensor_value2, self.A[-1]).flatten()
             return item_scores
         else:
-            tensor_value1 = np.einsum("abc,a->bc", self.G1, self.U[user_idx])
-            tensor_value2 = np.einsum("bc,b->c", tensor_value1, self.I[item_idx])
+            tensor_value1 = np.einsum("abc,a->bc", self.G1, self.U[u_idx])
+            tensor_value2 = np.einsum("bc,b->c", tensor_value1, self.I[i_idx])
             item_score = np.einsum("c,c-> ", tensor_value2, self.A[-1])
             return item_score

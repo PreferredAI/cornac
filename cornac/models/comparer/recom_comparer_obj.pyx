@@ -238,17 +238,16 @@ class ComparERObj(Recommender):
         num_factors = self.num_explicit_factors + self.num_latent_factors
         high = np.sqrt(self.rating_scale / num_factors)
         self.num_aspects = train_set.sentiment.num_aspects
-        # Training updates factors in place, so work on copies to keep init_params intact.
-        self.U1 = np.array(self.init_params.get('U1', uniform((self.num_users, self.num_explicit_factors),
-                                                              high=high, random_state=rng)), dtype=np.float32, order="C")
-        self.U2 = np.array(self.init_params.get('U2', uniform((self.num_items, self.num_explicit_factors),
-                                                              high=high, random_state=rng)), dtype=np.float32, order="C")
-        self.V = np.array(self.init_params.get('V', uniform((self.num_aspects, self.num_explicit_factors),
-                                                            high=high, random_state=rng)), dtype=np.float32, order="C")
-        self.H1 = np.array(self.init_params.get('H1', uniform((self.num_users, self.num_latent_factors),
-                                                              high=high, random_state=rng)), dtype=np.float32, order="C")
-        self.H2 = np.array(self.init_params.get('H2', uniform((self.num_items, self.num_latent_factors),
-                                                              high=high, random_state=rng)), dtype=np.float32, order="C")
+        self.U1 = self.init_params.get('U1', uniform((self.num_users, self.num_explicit_factors),
+                                                     high=high, random_state=rng))
+        self.U2 = self.init_params.get('U2', uniform((self.num_items, self.num_explicit_factors),
+                                                     high=high, random_state=rng))
+        self.V = self.init_params.get('V', uniform((self.num_aspects, self.num_explicit_factors),
+                                                   high=high, random_state=rng))
+        self.H1 = self.init_params.get('H1', uniform((self.num_users, self.num_latent_factors),
+                                                     high=high, random_state=rng))
+        self.H2 = self.init_params.get('H2', uniform((self.num_items, self.num_latent_factors),
+                                                     high=high, random_state=rng))
 
     def get_params(self):
         """Get model parameters in the form of dictionary including matrices: U1, U2, V, H1, H2
@@ -636,15 +635,15 @@ class ComparERObj(Recommender):
                       A.data.astype(np.float32), A_uids, A.indices,
                       self.U1, self.U2, self.V, self.H1, self.H2)
 
-    def score(self, user_idx, item_idx=None):
+    def score(self, user_id, item_id=None):
         """Predict the scores/ratings of a user for an item.
 
         Parameters
         ----------
-        user_idx: int, required
+        user_id: int, required
             The index of the user for whom to perform score prediction.
 
-        item_idx: int, optional, default: None
+        item_id: int, optional, default: None
             The index of the item for that to perform score prediction.
             If None, scores for all known items will be returned.
 
@@ -654,17 +653,17 @@ class ComparERObj(Recommender):
             Relative scores that the user gives to the item or to all known items
 
         """
-        if self.is_unknown_user(user_idx):
-            raise ScoreException("Can't make score prediction for user %d" % user_idx)
+        if self.is_unknown_user(user_id):
+            raise ScoreException("Can't make score prediction for user %d" % user_id)
 
-        if item_idx is not None and self.is_unknown_item(item_idx):
-            raise ScoreException("Can't make score prediction for item %d" % item_idx)
+        if item_id is not None and self.is_unknown_item(item_id):
+            raise ScoreException("Can't make score prediction for item %d" % item_id)
             
-        if item_idx is None:
-            item_scores = self.U2.dot(self.U1[user_idx, :]) + self.H2.dot(self.H1[user_idx, :])
+        if item_id is None:
+            item_scores = self.U2.dot(self.U1[user_id, :]) + self.H2.dot(self.H1[user_id, :])
             return item_scores
         else:
-            item_score = self.U2[item_idx, :].dot(self.U1[user_idx, :]) + self.H2[item_idx, :].dot(self.H1[user_idx, :])
+            item_score = self.U2[item_id, :].dot(self.U1[user_id, :]) + self.H2[item_id, :].dot(self.H1[user_id, :])
             return item_score
 
     def rank(self, user_idx, item_indices=None, k=-1):

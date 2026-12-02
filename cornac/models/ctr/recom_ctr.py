@@ -103,11 +103,8 @@ class CTR(Recommender):
 
         # Init params if provided
         self.init_params = {} if init_params is None else init_params
-        # Training updates factors in place, so work on copies to keep init_params intact.
-        self.U, self.V = (
-            None if self.init_params.get(name) is None else np.array(self.init_params[name])
-            for name in ("U", "V")
-        )
+        self.U = self.init_params.get("U", None)
+        self.V = self.init_params.get("V", None)
 
     def _init(self):
         rng = get_rng(self.seed)

@@ -129,11 +129,9 @@ class ConvMF(Recommender):
 
         # Init params if provided
         self.init_params = {} if init_params is None else init_params
-        # Training updates factors in place, so work on copies to keep init_params intact.
-        self.U, self.V, self.W = (
-            None if self.init_params.get(name) is None else np.array(self.init_params[name])
-            for name in ("U", "V", "W")
-        )
+        self.U = self.init_params.get("U", None)
+        self.V = self.init_params.get("V", None)
+        self.W = self.init_params.get("W", None)
 
     def _init(self, train_set):
         rng = get_rng(self.seed)
