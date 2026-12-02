@@ -201,14 +201,11 @@ class Companion(Recommender):
 
         # Init params if provided
         self.init_params = {} if init_params is None else init_params
-        self.G1 = self.init_params.get("G1", None)
-        self.G2 = self.init_params.get("G2", None)
-        self.G3 = self.init_params.get("G3", None)
-
-        self.U = self.init_params.get("U", None)
-        self.I = self.init_params.get("I", None)
-        self.A = self.init_params.get("A", None)
-        self.O = self.init_params.get("O", None)
+        # Training updates factors in place, so work on copies to keep init_params intact.
+        self.G1, self.G2, self.G3, self.U, self.I, self.A, self.O = (
+            None if self.init_params.get(name) is None else np.array(self.init_params[name], dtype=np.float32, order="C")
+            for name in ("G1", "G2", "G3", "U", "I", "A", "O")
+        )
 
     def _init(self):
         n_users, n_items = self.train_set.num_users, self.train_set.num_items

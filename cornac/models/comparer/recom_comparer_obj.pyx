@@ -236,16 +236,17 @@ class ComparERObj(Recommender):
         num_factors = self.num_explicit_factors + self.num_latent_factors
         high = np.sqrt(self.rating_scale / num_factors)
         self.num_aspects = train_set.sentiment.num_aspects
-        self.U1 = self.init_params.get('U1', uniform((self.num_users, self.num_explicit_factors),
-                                                     high=high, random_state=rng))
-        self.U2 = self.init_params.get('U2', uniform((self.num_items, self.num_explicit_factors),
-                                                     high=high, random_state=rng))
-        self.V = self.init_params.get('V', uniform((self.num_aspects, self.num_explicit_factors),
-                                                   high=high, random_state=rng))
-        self.H1 = self.init_params.get('H1', uniform((self.num_users, self.num_latent_factors),
-                                                     high=high, random_state=rng))
-        self.H2 = self.init_params.get('H2', uniform((self.num_items, self.num_latent_factors),
-                                                     high=high, random_state=rng))
+        # Training updates factors in place, so work on copies to keep init_params intact.
+        self.U1 = np.array(self.init_params.get('U1', uniform((self.num_users, self.num_explicit_factors),
+                                                              high=high, random_state=rng)), dtype=np.float32, order="C")
+        self.U2 = np.array(self.init_params.get('U2', uniform((self.num_items, self.num_explicit_factors),
+                                                              high=high, random_state=rng)), dtype=np.float32, order="C")
+        self.V = np.array(self.init_params.get('V', uniform((self.num_aspects, self.num_explicit_factors),
+                                                            high=high, random_state=rng)), dtype=np.float32, order="C")
+        self.H1 = np.array(self.init_params.get('H1', uniform((self.num_users, self.num_latent_factors),
+                                                              high=high, random_state=rng)), dtype=np.float32, order="C")
+        self.H2 = np.array(self.init_params.get('H2', uniform((self.num_items, self.num_latent_factors),
+                                                              high=high, random_state=rng)), dtype=np.float32, order="C")
 
     def get_params(self):
         """Get model parameters in the form of dictionary including matrices: U1, U2, V, H1, H2

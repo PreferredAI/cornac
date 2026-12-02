@@ -157,11 +157,11 @@ class EFM(Recommender):
 
         # Init params if provided
         self.init_params = {} if init_params is None else init_params
-        self.U1 = self.init_params.get('U1', None)
-        self.U2 = self.init_params.get('U2', None)
-        self.V = self.init_params.get('V', None)
-        self.H1 = self.init_params.get('H1', None)
-        self.H2 = self.init_params.get('H2', None)
+        # Training updates factors in place, so work on copies to keep init_params intact.
+        self.U1, self.U2, self.V, self.H1, self.H2 = (
+            None if self.init_params.get(name) is None else np.array(self.init_params[name], dtype=np.float32, order="C")
+            for name in ('U1', 'U2', 'V', 'H1', 'H2')
+        )
 
     def _init(self, train_set):
         rng = get_rng(self.seed)
