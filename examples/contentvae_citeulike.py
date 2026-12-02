@@ -60,6 +60,9 @@ def main():
         verbose=False,
     )
 
+    x_tr = (rs.train_set.csr_matrix > 0).astype(np.float32).toarray()
+    auto_lamb = round(max(10.0, 1.5 * float(np.mean(x_tr.sum(axis=0)))), 1)
+
     warm_models = [
         VAECF(
             name="VAECF",
@@ -71,7 +74,8 @@ def main():
             seed=42,
             verbose=False,
         ),
-        EASE(name="EASE_default(lamb=500)", lamb=500.0, verbose=False),
+        EASE(name="EASE_default(lamb=500)", lamb=500.0, posB=False, verbose=False),
+        EASE(name=f"EASE_auto(lamb={auto_lamb})", lamb=auto_lamb, posB=False, verbose=False),
         ContentVAE(
             name="ContentVAE_hybrid",
             item_dropout=0.3,
