@@ -382,6 +382,7 @@ class CoGenNet(nn.Module):
             ce = F.cross_entropy(
                 sims.reshape(-1, len(inputs)), labels, reduction="none"
             )
+            ce = ce.view(N_CHANNELS, -1).mean(dim=1)
             ce = ce.sum() if self.loss_reduction == "paper" else ce.mean()
             contrastive = self.cl_alpha * ce
         return completion + contrastive + rq_loss, completion, contrastive, rq_loss

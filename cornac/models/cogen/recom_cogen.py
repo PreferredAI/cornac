@@ -38,7 +38,8 @@ class CoGen(BundleConstructionRecommender):
     I-b freezes the item encoder and quantizes the channels with residual
     codebooks shared by all channels.
 
-    The defaults follow the paper. ``cornac.models.cogen`` ships the paper and
+    The defaults use a paper-oriented configuration; numerical reproduction
+    has not been established. ``cornac.models.cogen`` ships these settings and
     the released-code settings as ``COGEN_PAPER_*_CONFIG`` and
     ``COGEN_RELEASE_*_CONFIG``.
 
@@ -106,9 +107,10 @@ class CoGen(BundleConstructionRecommender):
         Temperature of the contrastive loss.
 
     loss_reduction: str, default: 'paper'
-        'paper' sums the contrastive loss over the batch and the quantization
-        errors over dimensions and levels. 'release' averages them, as the
-        released code does.
+        Both average the contrastive loss over bundles. 'paper' sums over
+        channels and sums quantization errors over dimensions and levels.
+        'release' averages contrastive channels and quantization dimensions
+        and levels.
 
     use_rq: boolean, default: True
         Run stage I-b after stage I-a.
@@ -131,9 +133,9 @@ class CoGen(BundleConstructionRecommender):
         In stage I-b, score quantized candidate items. False scores continuous
         ones, as the released code does.
 
-    quantize_views: boolean, default: True
-        In stage I-b, quantize the augmented view. False keeps it continuous,
-        as the released code does.
+    quantize_views: boolean, default: False
+        In stage I-b, False keeps the augmented view continuous. True also
+        quantizes this branch for an explicit ablation.
 
     reset_pool: boolean, default: False
         Start stage I-b with a new pooling, as the released code does.
@@ -211,7 +213,7 @@ class CoGen(BundleConstructionRecommender):
         commitment=0.25,
         rq_gradient="codeword",
         quantize_items=True,
-        quantize_views=True,
+        quantize_views=False,
         reset_pool=False,
         kmeans_items=3000,
         kmeans_iters=100,
