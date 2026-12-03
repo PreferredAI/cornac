@@ -1,9 +1,9 @@
 [build-system]
 requires = [
-    "setuptools>=42",
+    "setuptools>=77",
     "setuptools-scm>=8",
     "wheel",
-    "Cython>=0.29.21",
+    "Cython>=3.2.0",
     "numpy>2.0.0",
     "scipy",
 ]
@@ -21,7 +21,8 @@ dependencies = [
     "powerlaw"
 ]
 requires-python = ">=3.11"
-license = { file = "LICENSE" }
+license = "Apache-2.0"
+license-files = ["LICENSE", "AUTHORS"]
 keywords = [
     "recommender system",
     "collaborative filtering",
@@ -40,13 +41,16 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
-    "License :: OSI Approved :: Apache Software License",
     "Topic :: Software Development",
     "Topic :: Scientific/Engineering",
 ]
 
 [project.urls]
 Homepage = "https://cornac.preferred.ai"
+Documentation = "https://cornac.readthedocs.io"
+Source = "https://github.com/PreferredAI/cornac"
+Issues = "https://github.com/PreferredAI/cornac/issues"
+Changelog = "https://github.com/PreferredAI/cornac/releases"
 
 [project.optional-dependencies]
 torch = ["torch>=2.0.0"]
@@ -62,6 +66,9 @@ tests = [
     "optuna",
     "pandas",
 ]
+
+[tool.setuptools]
+include-package-data = false
 
 [tool.setuptools_scm]
 version_file = "cornac/_version.py"
