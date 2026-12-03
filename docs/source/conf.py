@@ -62,9 +62,6 @@ extensions = [
 # Render "- [ ]" checklists in the Markdown pages included from the repository.
 myst_enable_extensions = ["tasklist"]
 
-# Add any paths that contain templates here, relative to this directory.
-templates_path = ["_templates"]
-
 # List of patterns, relative to source directory, that match files and
 # directories to ignore when looking for source files.
 # This pattern also affects html_static_path and html_extra_path.
@@ -105,12 +102,11 @@ html_theme_options = {
             "icon": "fa-brands fa-github",
         },
     ],
-    "announcement": "https://raw.githubusercontent.com/PreferredAI/cornac/master/docs/announcement.html",
     "logo": {
         "text": "Cornac",
     },
-    "pygment_light_style": "default",
-    "pygment_dark_style": "github-dark",
+    "pygments_light_style": "default",
+    "pygments_dark_style": "github-dark",
     "secondary_sidebar_items": {
         "**": ["page-toc", "sourcelink"],
         "index": [],

@@ -42,14 +42,14 @@ Quick Links
       Start here to get Cornac installed and ready through a step-by-step guide
       with helpful explanation.
 
-      +++
+      .. card-footer::
 
-      .. button-ref:: user/install
-         :color: primary
-         :expand:
-         :click-parent:
+         .. button-ref:: user/install
+            :color: primary
+            :expand:
+            :click-parent:
 
-         Install Guide
+            Install Guide
 
    .. grid-item-card::
       :columns: 12 6 6 6
@@ -63,14 +63,14 @@ Quick Links
       Already got Cornac installed? Start your first experiment by going
       through this step-by-step guide. This explains the Cornac experiment concept with code.
 
-      +++
+      .. card-footer::
 
-      .. button-ref:: user/quickstart
-         :color: primary
-         :expand:
-         :click-parent:
+         .. button-ref:: user/quickstart
+            :color: primary
+            :expand:
+            :click-parent:
 
-         Run Your First Experiment
+            Run Your First Experiment
 
    .. grid-item-card::
       :columns: 12 6 6 6
@@ -85,14 +85,14 @@ Quick Links
 
       This section explains how you can add a new dataset/model/metric so that you can easily run experiments.
 
-      +++
+      .. card-footer::
 
-      .. button-ref:: developer/add_model
-         :color: primary
-         :expand:
-         :click-parent:
+         .. button-ref:: developer/add_model
+            :color: primary
+            :expand:
+            :click-parent:
 
-         Add Your Own Implementation
+            Add Your Own Implementation
 
    .. grid-item-card::
       :columns: 12 6 6 6
@@ -107,14 +107,14 @@ Quick Links
       Learn how you can contribute to the broader community, including data scientists
       and engineers using Cornac for research and real-world applications.
 
-      +++
+      .. card-footer::
 
-      .. button-ref:: developer/index
-         :color: primary
-         :expand:
-         :click-parent:
+         .. button-ref:: developer/index
+            :color: primary
+            :expand:
+            :click-parent:
 
-         Contributors Guide
+            Contributors Guide
 
 .. raw:: html
 
