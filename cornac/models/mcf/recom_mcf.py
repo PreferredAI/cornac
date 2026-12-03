@@ -103,9 +103,13 @@ class MCF(Recommender, ANNMixin):
 
         # Init params if provided
         self.init_params = {} if init_params is None else init_params
-        self.U = self.init_params.get("U", None)  # matrix of user factors
-        self.V = self.init_params.get("V", None)  # matrix of item factors
-        self.Z = self.init_params.get("Z", None)  # matrix of Also-Viewed item factors
+        # Training updates factors in place, so work on copies to keep init_params intact.
+        self.U, self.V, self.Z = (
+            None
+            if self.init_params.get(name) is None
+            else np.array(self.init_params[name], dtype=np.float64)
+            for name in ("U", "V", "Z")
+        )
 
     def fit(self, train_set, val_set=None):
         """Fit the model to observations.

@@ -178,10 +178,11 @@ class LRPPM(Recommender):
 
         # Init params if provided
         self.init_params = {} if init_params is None else init_params
-        self.U = self.init_params.get("U", None)
-        self.I = self.init_params.get("I", None)
-        self.UA = self.init_params.get("UA", None)
-        self.IA = self.init_params.get("IA", None)
+        # Training updates factors in place, so work on copies to keep init_params intact.
+        self.U, self.I, self.UA, self.IA = (
+            None if self.init_params.get(name) is None else np.array(self.init_params[name], dtype=np.float32, order="C")
+            for name in ("U", "I", "UA", "IA")
+        )
 
     def _init(self, train_set):
         n_users, n_items = train_set.num_users, train_set.num_items
