@@ -11,7 +11,7 @@ The person who opens a pull request is its author, and reads and understands eve
 In a new Python environment, from the repository root:
 
 ```bash
-pip install Cython numpy scipy
+pip install Cython numpy scipy setuptools-scm
 python setup.py build_ext --inplace
 pip install -e ".[tests]"
 pip install ruff

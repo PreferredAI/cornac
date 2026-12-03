@@ -22,6 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
+      with:
+        # setuptools-scm reads the version from the git tags
+        fetch-depth: 0
 
     - name: Set up Python
       uses: actions/setup-python@v7
@@ -32,6 +35,16 @@ jobs:
       run: |
         python -m pip install build
         python -m build --sdist
+
+    - name: Check that the version matches the release tag
+      if: github.event_name == 'release'
+      env:
+        TAG: ${{ github.event.release.tag_name }}
+      run: |
+        if [ ! -f "dist/cornac-${TAG#v}.tar.gz" ]; then
+          echo "::error::$(ls dist) does not match the tag $TAG"
+          exit 1
+        fi
 
     - name: Publish source archive to GitHub artifacts
       uses: actions/upload-artifact@v7

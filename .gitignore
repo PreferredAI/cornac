@@ -26,6 +26,7 @@ var/
 *.egg-info/
 .installed.cfg
 *.egg
+cornac/_version.py
 
 # Installer logs
 pip-log.txt
