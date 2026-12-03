@@ -86,9 +86,6 @@ html_title = "Cornac"
 html_logo = "_static/logo.png"
 
 html_theme_options = {
-    # "switcher": {
-    #     "json_url": "https://cornac.readthedocs.io/latest/_static/switcher.json",
-    # }
     "external_links": [
         {
             "url": "https://cornac.preferred.ai",

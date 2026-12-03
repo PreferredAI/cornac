@@ -455,8 +455,6 @@ the Cornac repository:
 .. code-block:: yaml
     :caption: docker-compose.yml
 
-    version: '3.7'
-
     services:
       cornac:
         image: ghcr.io/preferredai/cornac-server:latest
