@@ -4,3 +4,11 @@ graft docs
 graft examples
 graft cornac/models
 graft cornac/utils
+prune .circleci
+prune .github
+prune assets
+prune tests
+prune tutorials
+exclude .codecov.yml .coveragerc .gitignore .readthedocs.yml
+exclude AGENTS.md CLAUDE.md CONTRIBUTING.md Dockerfile docker-compose.yml
+exclude pytest.ini requirements.txt cornac/datasets/README.md

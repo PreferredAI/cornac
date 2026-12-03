@@ -1,6 +1,7 @@
 [build-system]
 requires = [
     "setuptools>=42",
+    "setuptools-scm>=8",
     "wheel",
     "Cython>=0.29.21",
     "numpy>2.0.0",
@@ -10,7 +11,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cornac"
-version = "3.3.0"
+dynamic = ["version"]
 description = "A Comparative Framework for Multimodal Recommender Systems"
 readme = "README.md"
 dependencies = [
@@ -61,6 +62,10 @@ tests = [
     "optuna",
     "pandas",
 ]
+
+[tool.setuptools_scm]
+version_file = "cornac/_version.py"
+fallback_version = "0.0.0"
 
 [tool.ruff]
 line-length = 88

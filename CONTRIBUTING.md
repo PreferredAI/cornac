@@ -13,7 +13,7 @@ Cornac needs Python 3.11 or newer and a C++ compiler, because parts of it are wr
 ```bash
 python -m venv venv
 source venv/bin/activate  # On Windows, use 'venv\Scripts\activate'
-pip install Cython numpy scipy
+pip install Cython numpy scipy setuptools-scm
 python setup.py build_ext --inplace
 pip install -e ".[tests]"
 pytest

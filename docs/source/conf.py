@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 
 sys.path.append(os.path.abspath("../.."))
 
+import cornac
+
 # Dynamically generate data.js for model table documentation
 _docs_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 _script_path = os.path.join(_docs_dir, "generate_model_js.py")
@@ -30,10 +32,10 @@ project = "Cornac"
 copyright = f"2018-{datetime.now(timezone.utc).year}, Preferred.AI"
 author = "Preferred.AI"
 
-# The short X.Y version
-version = "3.3"
 # The full version, including alpha/beta/rc tags
-release = "3.3.0"
+release = cornac.__version__
+# The short X.Y version
+version = ".".join(release.split(".")[:2])
 
 
 # -- General configuration ---------------------------------------------------

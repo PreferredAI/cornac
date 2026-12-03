@@ -4,9 +4,6 @@ autolabeler:
   - label: 'docs'
     branch:
       - '/docs{0,1}\/.+/'
-  - label: 'skip-changelog'
-    title:
-      - '/^chore: bump version/i'
   - label: 'models'
     files:
       - '/cornac/models/'

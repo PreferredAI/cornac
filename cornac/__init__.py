@@ -23,4 +23,7 @@ from . import utils
 # Also importable from root
 from .experiment import Experiment
 
-__version__ = "3.3.0"
+try:
+    from ._version import __version__
+except ImportError:  # source tree built without setuptools-scm
+    __version__ = "0.0.0"
