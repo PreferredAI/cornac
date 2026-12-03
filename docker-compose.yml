@@ -1,5 +1,3 @@
-version: '3.7'
-
 services:
   cornac:
     image: ghcr.io/preferredai/cornac-server:latest

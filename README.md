@@ -35,7 +35,7 @@
 
 ## Installation
 
-Currently, we are supporting Python 3. There are several ways to install Cornac:
+Cornac supports Python 3.11 or newer. There are several ways to install Cornac:
 
 - **From PyPI (recommended):**
   ```bash
@@ -71,9 +71,9 @@ pip3 install "cornac[recommended]"
 
 Other dependencies required by models are listed [here](README.md#Models).
 
-Some algorithm implementations use `OpenMP` to support multi-threading. For Mac OS users, in order to run those algorithms efficiently, you might need to install `gcc` from Homebrew to have an OpenMP compiler:
+Some algorithm implementations use `OpenMP` to support multi-threading. The macOS wheels on PyPI are built without OpenMP, so if you install Cornac with `pip`, those algorithms run on a single thread. For multi-threading, install `libomp` from Homebrew, then install Cornac from the GitHub source, which turns OpenMP on when it finds `libomp`:
 ```bash
-brew install gcc && brew link gcc
+brew install libomp
 ```
 
 ## Getting started: your first Cornac experiment
