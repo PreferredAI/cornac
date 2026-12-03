@@ -6,81 +6,87 @@
 # separate terms of service, privacy policy, and support
 # documentation.
 
-name: upload
+name: Publish Release
 
 on:
   release:
     types: [published]
   workflow_dispatch:
 
-env:
-  LIMIT_NUMPY_VERSION: 2.0.0
+permissions:
+  contents: read
 
 jobs:
+  build-sdist:
+    name: Build source archive
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: "3.13"
+
+    - name: Build source archive
+      run: |
+        python -m pip install build
+        python -m build --sdist
+
+    - name: Publish source archive to GitHub artifacts
+      uses: actions/upload-artifact@v7
+      with:
+        name: dist-sdist
+        path: ./dist/*.tar.gz
+
   build-wheels:
-    name: Building on ${{ matrix.os }}
+    name: Build wheels on ${{ matrix.os }}
+    needs: [build-sdist]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        # macos-15-intel is an Intel runner, macos-15 is Apple silicon
-        os: [windows-latest, windows-11-arm, ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, macos-15]
+        # macos-15-intel is an Intel runner, macos-latest is Apple silicon
+        os: [windows-latest, windows-11-arm, ubuntu-latest, ubuntu-26.04-arm, macos-15-intel, macos-latest]
     steps:
-    - uses: actions/checkout@v7
+    - name: Download source archive
+      uses: actions/download-artifact@v8
+      with:
+        name: dist-sdist
+        path: sdist
+
+    - name: Get source archive name
+      shell: bash
+      run: echo "SDIST=$(ls sdist)" >> "$GITHUB_ENV"
 
     - name: Build wheels
       uses: pypa/cibuildwheel@v4.3
+      with:
+        package-dir: sdist/${{ env.SDIST }}
       env:
-        CIBW_BUILD: "cp310-* cp311-* cp312-* cp313-* cp314-* cp315-*"
-        # NumPy and SciPy have no Windows ARM64 wheels for Python 3.10
-        CIBW_SKIP: "*-musllinux_* *-win32 *_i686 cp310-win_arm64"
+        CIBW_BUILD: "cp311-* cp312-* cp313-* cp314-* cp315-*"
+        CIBW_SKIP: "*-musllinux_* *-win32 *_i686"
         CIBW_ENVIRONMENT_MACOS: MACOSX_DEPLOYMENT_TARGET=12.0
         CIBW_TEST_COMMAND: python -c "from cornac.models import BPR, MF"
 
     - name: Publish wheels to GitHub artifacts
       uses: actions/upload-artifact@v7
       with:
-        name: wheels-${{ matrix.os }}
+        name: dist-${{ matrix.os }}
         path: ./wheelhouse/*.whl
 
   publish-pypi:
-    needs: [build-wheels]
+    name: Publish to PyPI
+    needs: [build-sdist, build-wheels]
     if: github.event_name == 'release'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v7
-          
     - uses: actions/download-artifact@v8
       with:
         path: dist
-        pattern: wheels-*
+        pattern: dist-*
         merge-multiple: true
 
-    - name: Set up Python
-      uses: actions/setup-python@v7
-      with:
-        python-version: "3.10"
-
-    - name: Display Python version
-      run: python -c "import sys; print(sys.version)"
-
-    - name: Display GLIBCXX versions
-      run: | 
-        ls /lib/x86_64-linux-gnu/libstdc*
-        strings /usr/lib/x86_64-linux-gnu/libstdc++.so.6 | grep GLIBCXX
-
-    - name: Install numpy, scipy
-      run: |
-        python -m pip install "numpy>${{ env.LIMIT_NUMPY_VERSION }}" scipy
-        python -c "import numpy; print(numpy.__version__)"
-
-    - name: Install other dependencies
-      run: |
-        python -m pip install Cython wheel
-
-    - name: Build source tar file
-      run: python setup.py sdist
-        
     - name: Publish to PyPI
       uses: pypa/gh-action-pypi-publish@release/v1
       with:
@@ -90,3 +96,13 @@ jobs:
         verify-metadata: false
         skip-existing: true
         verbose: true
+
+  publish-image:
+    name: Publish Docker image
+    needs: [publish-pypi]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image-publish.yml
+    with:
+      version: ${{ github.event.release.tag_name }}
