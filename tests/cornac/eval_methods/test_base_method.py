@@ -14,6 +14,7 @@
 # ============================================================================
 
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import numpy.testing as npt
@@ -216,6 +217,11 @@ class TestBaseMethod(unittest.TestCase):
         )
         self.assertEqual(alone[0], mixed[0])
         self.assertEqual(alone[1], mixed[1])
+
+        # AUC does not read the ranked list, so the top-k ranking is enough
+        with patch.object(model, "rank", wraps=model.rank) as rank:
+            ranking_eval(model, [AUC(), Recall(k=2)], bm.train_set, bm.test_set)
+        self.assertEqual(rank.call_args.kwargs["k"], 2)
 
 
 if __name__ == "__main__":

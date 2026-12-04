@@ -28,6 +28,7 @@ from ..data import SentimentModality
 from ..data import Dataset
 from ..metrics import RatingMetric
 from ..metrics import RankingMetric
+from ..metrics import AUC, MAP
 from ..experiment.result import Result
 from ..utils import get_rng
 from ..utils.common import df_to_tuples
@@ -160,8 +161,9 @@ def ranking_eval(
     if len(metrics) == 0:
         return [], []
 
-    # metrics with k=-1 need the full ranking, not only the top max_k items
-    max_k = -1 if any(m.k <= 0 for m in metrics) else max(m.k for m in metrics)
+    # AUC and MAP read the scores; any other metric with k=-1 needs the full ranking
+    rank_ks = [m.k for m in metrics if not isinstance(m, (AUC, MAP))]
+    max_k = max(rank_ks) if rank_ks and min(rank_ks) > 0 else -1
 
     avg_results = []
     user_results = [{} for _ in enumerate(metrics)]
