@@ -12,7 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-"""Recipes of CoGen on POG and Spotify.
+"""Paper architecture settings and fixed configuration presets.
+
+Epoch budgets, augmentation rates, contrastive weights/temperatures and k-means
+settings are not specified in the paper. These presets are not verified settings
+for the published numbers.
+
+All presets use separate bundle and candidate encoders with normalized,
+trainable item features, catalog item replacement, direct codeword gradients
+and reinitialized pooling at the RQ transition.
+Release presets retain other release-inspired settings but do not reproduce
+its replacement sampling or gradient estimator.
 
 Usage::
 
@@ -46,15 +56,11 @@ _SPOTIFY = dict(bundle_ratio=0.05, augment="ID", cl_temp=0.2, residual=True)
 COGEN_PAPER_CONFIG = dict(
     _COGEN_CONFIG,
     cf_mlp=True,
-    train_features=False,
-    tied_items=True,
     n_heads=4,
-    replace_from="catalog",
     loss_reduction="paper",
-    rq_gradient="codeword",
     quantize_items=True,
-    quantize_views=False,
-    reset_pool=False,
+    quantize_views=True,
+    patience=10,
     rq_warmup_epochs=0,
     optimizer="adam",
 )
@@ -64,15 +70,11 @@ COGEN_PAPER_SPOTIFY_CONFIG = dict(COGEN_PAPER_CONFIG, **_SPOTIFY)
 COGEN_RELEASE_CONFIG = dict(
     _COGEN_CONFIG,
     cf_mlp=False,
-    train_features=True,
-    tied_items=False,
     n_heads=1,
-    replace_from="bundle",
     loss_reduction="release",
-    rq_gradient="straight_through",
     quantize_items=False,
     quantize_views=False,
-    reset_pool=True,
+    patience=None,
     rq_warmup_epochs=20,
     optimizer="adamw",
 )

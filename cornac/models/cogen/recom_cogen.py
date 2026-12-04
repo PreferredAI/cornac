@@ -35,13 +35,20 @@ class CoGen(BundleConstructionRecommender):
     modality-specific channels. Each channel pools the items of a bundle with
     self-attention, and an item scores the sum over channels of its dot
     products with the bundle. Stage I-a trains on continuous channels. Stage
-    I-b freezes the item encoder and quantizes the channels with residual
+    I-b freezes both item encoders and quantizes the channels with residual
     codebooks shared by all channels.
 
-    The defaults use a paper-oriented configuration; numerical reproduction
-    has not been established. ``cornac.models.cogen`` ships these settings and
-    the released-code settings as ``COGEN_PAPER_*_CONFIG`` and
-    ``COGEN_RELEASE_*_CONFIG``.
+    Feature rows are L2-normalized at initialization and trained in stage I-a.
+    Bundle and candidate items use separate encoders and feature tables.
+    Item replacement samples from the catalog, and quantization returns codewords
+    directly so completion and contrastive losses can update their weights.
+    Channel pooling is reinitialized when stage I-b starts.
+    The default architecture and objectives use paper-based settings.
+    Hyperparameters not specified there are starting values, not verified
+    reproduction settings.
+    Fixed presets are available as ``COGEN_PAPER_*_CONFIG``; alternative settings
+    are available as ``COGEN_RELEASE_*_CONFIG``. Both use the fixed feature,
+    replacement and quantization policies above.
 
     Item features must be one matrix, the media, text and CF blocks side by
     side, provided through the evaluation method, e.g.::
@@ -70,13 +77,6 @@ class CoGen(BundleConstructionRecommender):
         Project CF features with an MLP. False only applies a GELU, as the
         released code does, and needs CF features of width ``emb_size``.
 
-    train_features: boolean, default: False
-        Train the feature tables, as the released code does.
-
-    tied_items: boolean, default: True
-        Use one encoder for bundles and candidate items. False adds a second
-        encoder for candidate items, as the released code does.
-
     n_heads: int, default: 4
         Number of attention heads of each channel pooling.
 
@@ -96,10 +96,6 @@ class CoGen(BundleConstructionRecommender):
     augment: str, default: 'IR'
         'ID' drops the other items of the augmented view, 'IR' replaces them.
 
-    replace_from: str, default: 'catalog'
-        'catalog' replaces with random items. 'bundle' replaces with item
-        indices below the bundle size, as the released code does.
-
     cl_alpha: float, default: 0.5
         Weight of the contrastive loss. Zero turns it off.
 
@@ -107,10 +103,14 @@ class CoGen(BundleConstructionRecommender):
         Temperature of the contrastive loss.
 
     loss_reduction: str, default: 'paper'
-        Both average the contrastive loss over bundles. 'paper' sums over
-        channels and sums quantization errors over dimensions and levels.
-        'release' averages contrastive channels and quantization dimensions
-        and levels.
+        'paper' uses Eq. (7)'s original-bundle denominator, sums contrastive
+        losses over bundles and channels, and sums completion losses over
+        bundles. Quantization sums dimensions, levels and channels, averages
+        items within each bundle, then sums bundles. The complete objective is
+        divided by batch size for optimization and epoch logging. 'release'
+        uses an augmented-view denominator
+        and averages contrastive losses over bundles and channels and
+        quantization errors over dimensions and levels.
 
     use_rq: boolean, default: True
         Run stage I-b after stage I-a.
@@ -124,21 +124,14 @@ class CoGen(BundleConstructionRecommender):
     commitment: float, default: 0.25
         Weight of the commitment loss.
 
-    rq_gradient: str, default: 'codeword'
-        'codeword' lets the completion loss train the codebooks.
-        'straight_through' passes gradients to the frozen encoder instead, as
-        the released code does.
-
     quantize_items: boolean, default: True
         In stage I-b, score quantized candidate items. False scores continuous
         ones, as the released code does.
 
-    quantize_views: boolean, default: False
-        In stage I-b, False keeps the augmented view continuous. True also
-        quantizes this branch for an explicit ablation.
-
-    reset_pool: boolean, default: False
-        Start stage I-b with a new pooling, as the released code does.
+    quantize_views: boolean, default: True
+        Apply Eq. (17)'s representation substitution to both contrastive views.
+        The paper does not separately specify augmented-branch routing. False
+        keeps the augmented view continuous as an explicit ablation.
 
     kmeans_items: int, default: 3000
         Number of leading items whose channels initialize the codebooks.
@@ -148,7 +141,7 @@ class CoGen(BundleConstructionRecommender):
         the released code does.
 
     base_epochs: int, default: 200
-        Number of epochs of stage I-a.
+        Maximum epochs of stage I-a; ``patience`` controls plateau stopping.
 
     rq_epochs: int, default: 200
         Number of epochs of stage I-b.
@@ -159,7 +152,8 @@ class CoGen(BundleConstructionRecommender):
 
     val_every: int, default: 2
         With a validation set, each stage keeps the weights with the best
-        Recall@10, then NDCG@10, checked every ``val_every`` epochs.
+        Recall@10, then NDCG@10, checked every ``val_every`` epochs and at the
+        epoch budget.
 
     batch_size: int, default: 128
         Number of training bundles per batch.
@@ -186,6 +180,20 @@ class CoGen(BundleConstructionRecommender):
     seed: int, optional, default: None
         Random seed.
 
+    patience: int, optional, default: 10
+        Stop stage I-a after this many validation checks without improvement
+        in Recall@10, then NDCG@10. Without validation, monitor epoch training
+        loss instead. None disables plateau stopping. This stopping criterion
+        is an implementation choice because the paper does not specify one.
+
+    Notes
+    -----
+    Stage I-b uses the same quantized space for contexts and candidates.
+    The per-bundle aggregation of Eq. (9) is an explicit convention: the paper
+    defines the per-item loss but omits its minibatch reduction. MLP activation,
+    initialization and RQ initialization are also unspecified implementation
+    choices. Fixed epoch caps do not certify optimization convergence.
+
     """
 
     def __init__(
@@ -195,15 +203,12 @@ class CoGen(BundleConstructionRecommender):
         emb_size=64,
         hidden_size=256,
         cf_mlp=True,
-        train_features=False,
-        tied_items=True,
         n_heads=4,
         n_layers=1,
         residual=False,
         max_len=200,
         bundle_ratio=0.5,
         augment="IR",
-        replace_from="catalog",
         cl_alpha=0.5,
         cl_temp=0.01,
         loss_reduction="paper",
@@ -211,10 +216,8 @@ class CoGen(BundleConstructionRecommender):
         codebook_size=4096,
         rq_depth=3,
         commitment=0.25,
-        rq_gradient="codeword",
         quantize_items=True,
-        quantize_views=False,
-        reset_pool=False,
+        quantize_views=True,
         kmeans_items=3000,
         kmeans_iters=100,
         base_epochs=200,
@@ -229,32 +232,34 @@ class CoGen(BundleConstructionRecommender):
         trainable=True,
         verbose=False,
         seed=None,
+        patience=10,
     ):
         super().__init__(name=name, trainable=trainable, verbose=verbose)
         if feature_dims is None or len(feature_dims) != 3:
             raise ValueError("feature_dims must give the media, text and CF widths")
         _check_choice("augment", augment, ("ID", "IR"))
-        _check_choice("replace_from", replace_from, ("catalog", "bundle"))
         _check_choice("loss_reduction", loss_reduction, ("paper", "release"))
-        _check_choice("rq_gradient", rq_gradient, ("codeword", "straight_through"))
         _check_choice("optimizer", optimizer, ("adam", "adamw"))
         if not 0 < bundle_ratio < 1:
             raise ValueError("bundle_ratio must be in (0, 1)")
         if emb_size % n_heads:
             raise ValueError("emb_size must be divisible by n_heads")
+        if patience is not None and (
+            not isinstance(patience, Integral)
+            or isinstance(patience, bool)
+            or patience <= 0
+        ):
+            raise ValueError("patience must be a positive integer or None")
         self.feature_dims = tuple(int(d) for d in feature_dims)
         self.emb_size = emb_size
         self.hidden_size = hidden_size
         self.cf_mlp = cf_mlp
-        self.train_features = train_features
-        self.tied_items = tied_items
         self.n_heads = n_heads
         self.n_layers = n_layers
         self.residual = residual
         self.max_len = max_len
         self.bundle_ratio = bundle_ratio
         self.augment = augment
-        self.replace_from = replace_from
         self.cl_alpha = cl_alpha
         self.cl_temp = cl_temp
         self.loss_reduction = loss_reduction
@@ -262,10 +267,8 @@ class CoGen(BundleConstructionRecommender):
         self.codebook_size = codebook_size
         self.rq_depth = rq_depth
         self.commitment = commitment
-        self.rq_gradient = rq_gradient
         self.quantize_items = quantize_items
         self.quantize_views = quantize_views
-        self.reset_pool = reset_pool
         self.kmeans_items = kmeans_items
         self.kmeans_iters = kmeans_iters
         self.base_epochs = base_epochs
@@ -278,6 +281,7 @@ class CoGen(BundleConstructionRecommender):
         self.weight_decay = weight_decay
         self.device = device
         self.seed = seed
+        self.patience = patience
 
     def fit(self, train_set, val_set=None):
         """Train stage I-a, then stage I-b when ``use_rq`` is True.
@@ -400,8 +404,6 @@ class CoGen(BundleConstructionRecommender):
             self.n_layers,
             self.residual,
             self.cf_mlp,
-            self.train_features,
-            self.tied_items,
             self.cl_alpha,
             self.cl_temp,
             self.loss_reduction,
@@ -421,11 +423,9 @@ class CoGen(BundleConstructionRecommender):
                 self.codebook_size,
                 self.rq_depth,
                 self.commitment,
-                self.rq_gradient,
                 self.loss_reduction,
                 self.quantize_items,
                 self.quantize_views,
-                self.reset_pool,
             )
             self._init_codebooks()
             self._run_stage(
@@ -453,7 +453,6 @@ class CoGen(BundleConstructionRecommender):
                 self._bundles[i],
                 self.bundle_ratio,
                 self.augment,
-                self.replace_from,
                 self.total_items,
                 self.rng,
             )
@@ -479,32 +478,48 @@ class CoGen(BundleConstructionRecommender):
     def _run_stage(self, stage, n_epochs, n_warmup, train_set, val_set):
         optimizer = self._optimizer()
         best_key, best_state = None, None
+        stale = 0
         progress = trange(n_epochs, desc=stage, disable=not self.verbose)
         for epoch in progress:
             warmup = epoch < n_warmup
             self.network.train()
             order = self.rng.permutation(len(self._bundles))
-            total = 0.0
+            totals = dict(
+                loss=0.0, completion_loss=0.0, contrastive_loss=0.0, rq_loss=0.0
+            )
             for start in range(0, len(order), self.batch_size):
                 inputs, targets, views = self._batch(
                     order[start : start + self.batch_size]
                 )
                 losses = self.network(inputs, targets, views)
                 loss = losses[3] if warmup else losses[0]
+                scale = len(inputs) if self.loss_reduction == "paper" else 1
                 optimizer.zero_grad()
-                loss.backward()
+                (loss / scale).backward()
                 optimizer.step()
-                total += loss.item() * len(inputs)
-            logs = dict(stage=stage, loss=total / len(order))
-            if val_set is not None and (epoch + 1) % self.val_every == 0:
+                for name, value in zip(totals, (loss, *losses[1:])):
+                    totals[name] += value.item() * len(inputs) / scale
+            logs = dict(stage=stage, **{k: v / len(order) for k, v in totals.items()})
+            key = None
+            if val_set is not None and (
+                (epoch + 1) % self.val_every == 0 or epoch + 1 == n_epochs
+            ):
                 key = self._validate(train_set, val_set)
                 logs["val_score"], logs["val_ndcg"] = key
+            elif val_set is None and stage == "base" and self.patience is not None:
+                key = (-logs["loss"],)
+            if key is not None:
                 if best_key is None or key > best_key:
                     best_key, best_state = key, self._state()
+                    stale = 0
+                else:
+                    stale += 1
             if self.verbose:
-                progress.set_postfix(loss=logs["loss"])
+                progress.set_postfix({k: v for k, v in logs.items() if k != "stage"})
             self._epoch += 1
             self.on_epoch_end(self._epoch, **logs)
+            if stage == "base" and self.patience is not None and stale >= self.patience:
+                break
         if best_state is not None:
             self.network.load_state_dict(best_state)
         self._refresh_cache()
@@ -521,6 +536,7 @@ class CoGen(BundleConstructionRecommender):
         import torch
 
         self._refresh_cache()
+        k = min(k, self.total_items)
         users, items = val_set.uir_tuple[0], val_set.uir_tuple[1]
         order = np.argsort(users, kind="stable")
         queries, starts = np.unique(users[order], return_index=True)
@@ -648,6 +664,7 @@ class CoGenGeneration(BundleConstructionRecommender):
     semantic_weight: float, default: 5.0
         Weight of summed squared L2 error against matched frozen item channels,
         as in Eq. 15; the complete per-bundle objective is batch-averaged.
+        Epoch logs separate classification and weighted semantic losses.
     val_every: int, default: 2
         Select Stage II weights by validation B-Pre@1 every this many epochs,
         including the final epoch. Without validation, keep final weights.
@@ -676,12 +693,14 @@ class CoGenGeneration(BundleConstructionRecommender):
     exactly four distinct items before building the evaluation; prediction never
     reads held-out targets or uses them as history. Ranking uses maximum slot log
     probability. ``generate`` returns ranked bundles, and ``generation_metrics``
-    reports the paper's owner-averaged B-Pre/B-Rec at K=1 and 5.    
+    reports the paper's owner-averaged B-Pre/B-Rec at K=1 and 5.
     Use the published four-item generation splits for paper comparisons, so this
     data preparation does not truncate training bundles.
 
     RQ depth is inferred from Stage I. History padding is masked, and both
     classification and semantic losses use the Hungarian-matched targets.
+    Targets are canonically ordered to make tied matching costs independent
+    of the supplied target order.
     Stage II uses Adam, slot-specific MLP heads, and summed CE plus squared L2
     loss. Head hidden width equals embedding width; the paper does not specify
     it. Transformer depths/dropouts retain the existing choices, since the paper
@@ -951,9 +970,10 @@ class CoGenGeneration(BundleConstructionRecommender):
         )
         samples = np.asarray(self.samples_, dtype=np.int64)
         best_score, best_state = -np.inf, None
-        for epoch in trange(self.epochs, desc="generation", disable=not self.verbose):
+        progress = trange(self.epochs, desc="generation", disable=not self.verbose)
+        for epoch in progress:
             network.train()
-            total = 0.0
+            totals = dict(loss=0.0, classification_loss=0.0, semantic_loss=0.0)
             order = self.rng.permutation(len(samples))
             for start in range(0, len(order), self.batch_size):
                 owners, targets = samples[order[start : start + self.batch_size]].T
@@ -962,7 +982,7 @@ class CoGenGeneration(BundleConstructionRecommender):
                 logits, generated = network(
                     torch.as_tensor(owners, device=device), history
                 )
-                loss, _, _ = matched_loss(
+                loss, classification, squared_l2 = matched_loss(
                     logits,
                     generated,
                     target_ids,
@@ -974,8 +994,12 @@ class CoGenGeneration(BundleConstructionRecommender):
                 optimizer.zero_grad()
                 loss.backward()
                 optimizer.step()
-                total += loss.item() * len(owners)
-            logs = dict(stage="generation", loss=total / len(samples))
+                terms = (loss, classification, self.semantic_weight * squared_l2)
+                for name, value in zip(totals, terms):
+                    totals[name] += value.item() * len(owners)
+            logs = dict(
+                stage="generation", **{k: v / len(samples) for k, v in totals.items()}
+            )
             if validation is not None and (
                 (epoch + 1) % self.val_every == 0 or epoch + 1 == self.epochs
             ):
@@ -987,6 +1011,8 @@ class CoGenGeneration(BundleConstructionRecommender):
                         key: value.detach().cpu().clone()
                         for key, value in network.state_dict().items()
                     }
+            if self.verbose:
+                progress.set_postfix({k: v for k, v in logs.items() if k != "stage"})
             self.on_epoch_end(stage1_epochs + epoch + 1, **logs)
         if best_state is not None:
             network.load_state_dict(best_state)
