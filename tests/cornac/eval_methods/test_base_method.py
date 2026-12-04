@@ -30,7 +30,7 @@ from cornac.data import (
 )
 from cornac.data import Dataset, Reader
 from cornac.metrics import MAE, AUC, MRR, NDCG, Recall
-from cornac.models import MF
+from cornac.models import MF, MostPop
 
 
 class TestBaseMethod(unittest.TestCase):
@@ -222,6 +222,17 @@ class TestBaseMethod(unittest.TestCase):
         with patch.object(model, "rank", wraps=model.rank) as rank:
             ranking_eval(model, [AUC(), Recall(k=2)], bm.train_set, bm.test_set)
         self.assertEqual(rank.call_args.kwargs["k"], 2)
+
+    def test_evaluate_val_only_item(self):
+        # item "d" is only in the validation data, so it is outside the test item range
+        bm = BaseMethod.from_splits(
+            train_data=[("u", "a", 4.0), ("u", "b", 3.0), ("v", "a", 5.0), ("v", "c", 4.0)],
+            test_data=[("u", "c", 5.0), ("v", "b", 5.0)],
+            val_data=[("u", "d", 3.0)],
+            exclude_unknowns=False,
+        )
+        result, _ = bm.evaluate(MostPop(), metrics=[Recall(k=3)], user_based=True, show_validation=False)
+        self.assertEqual(result.metric_avg_results["Recall@3"], 1.0)
 
 
 if __name__ == "__main__":
