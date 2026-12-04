@@ -158,7 +158,8 @@ def ranking_eval(
     if len(metrics) == 0:
         return [], []
 
-    max_k = max(m.k for m in metrics)
+    # metrics with k=-1 need the full ranking, not only the top max_k items
+    max_k = -1 if any(m.k <= 0 for m in metrics) else max(m.k for m in metrics)
 
     avg_results = []
     user_results = [{} for _ in enumerate(metrics)]
