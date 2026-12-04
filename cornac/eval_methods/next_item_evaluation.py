@@ -16,13 +16,14 @@
 import time
 import warnings
 from collections import OrderedDict, defaultdict
+from itertools import islice
 
 import numpy as np
 from tqdm.auto import tqdm
 
 from ..data import SequentialDataset
 from ..experiment.result import Result
-from ..models import NextItemRecommender, SemanticIDMixin
+from ..models import NextItemRecommender, Recommender, SemanticIDMixin
 from ..metrics import Recall, NDCG
 from ..utils import validate_format
 from ..utils.common import df_to_tuples
@@ -88,6 +89,7 @@ def ranking_eval(
     mode="last",
     verbose=False,
     semantic_id_metrics=False,
+    batch_size=256,
 ):
     """Evaluate model on provided ranking metrics.
 
@@ -117,6 +119,10 @@ def ranking_eval(
         SemanticIDMixin models.
         Returned lists contain ordinary metrics first, then supported SID metrics,
         then supported CCE metrics, in the requested metric order within each view.
+
+    batch_size: int, optional, default: 256
+        Number of queries scored together for models that override
+        :meth:`cornac.models.NextItemRecommender.score_batch`.
 
     Returns
     -------
@@ -179,66 +185,100 @@ def ranking_eval(
     extra_data = test_set.extra_data
     next_mode = mode == "next"
 
+    batched = (
+        not semantic_metrics
+        and type(model).score_batch is not NextItemRecommender.score_batch
+        and type(model).rank is Recommender.rank
+    )
+
     user_sessions = defaultdict(list)
     session_ids = []
-    # iterate sessions in their stored order, as test_set.si_iter(batch_size=1) does
-    for sid, mapped_ids in tqdm(
-        zip(np.array(list(sessions.keys())), sessions.values()),
-        total=len(sessions),
-        desc="Ranking",
-        disable=not verbose,
-        miniters=100,
-    ):
-        if len(mapped_ids) < 2:  # exclude all session with size smaller than 2
-            continue
-        session_items = [item_ids[i] for i in mapped_ids]
-        user_idx = user_indices[mapped_ids[0]]
-        if user_based:
-            user_sessions[user_idx].append(sid)
-        session_ids.append(sid)
-        key = user_idx if user_based else sid
 
-        start_pos = 1 if next_mode else len(session_items) - 1
-        for test_pos in range(start_pos, len(session_items), 1):
-            test_pos_items = session_items[test_pos]
-            u_gt_pos_items, u_gt_neg_items = ground_truth(test_pos_items)
+    def queries():
+        # iterate sessions in their stored order, as test_set.si_iter(batch_size=1) does
+        for sid, mapped_ids in tqdm(
+            zip(np.array(list(sessions.keys())), sessions.values()),
+            total=len(sessions),
+            desc="Ranking",
+            disable=not verbose,
+            miniters=100,
+        ):
+            if len(mapped_ids) < 2:  # exclude all session with size smaller than 2
+                continue
+            session_items = [item_ids[i] for i in mapped_ids]
+            user_idx = user_indices[mapped_ids[0]]
+            if user_based:
+                user_sessions[user_idx].append(sid)
+            session_ids.append(sid)
+            key = user_idx if user_based else sid
 
-            predictions = rank(
-                user_idx,
-                item_indices,
-                history_items=session_items[:test_pos],
-                history_mapped_ids=mapped_ids[:test_pos],
+            start_pos = 1 if next_mode else len(session_items) - 1
+            for test_pos in range(start_pos, len(session_items), 1):
+                yield (
+                    key,
+                    session_items[test_pos],
+                    user_idx,
+                    session_items[:test_pos],
+                    mapped_ids[:test_pos],
+                )
+
+    def ranked_queries():
+        query_iter = queries()
+        if not batched:
+            for query in query_iter:
+                _, _, user_idx, history_items, history_mapped_ids = query
+                predictions = rank(
+                    user_idx,
+                    item_indices,
+                    history_items=history_items,
+                    history_mapped_ids=history_mapped_ids,
+                    sessions=sessions,
+                    session_indices=session_indices,
+                    extra_data=extra_data,
+                )
+                yield query, predictions
+            return
+        while chunk := list(islice(query_iter, batch_size)):
+            _, _, chunk_users, chunk_histories, chunk_mapped_ids = zip(*chunk)
+            chunk_scores = model.score_batch(
+                list(chunk_users),
+                list(chunk_histories),
+                history_mapped_ids=list(chunk_mapped_ids),
                 sessions=sessions,
                 session_indices=session_indices,
                 extra_data=extra_data,
             )
+            for query, row in zip(chunk, chunk_scores):
+                yield query, model._rank_from_scores(row, item_indices)
 
-            item_rank, item_scores = predictions[:2]
-            scores = [
-                mt.compute(
-                    gt_pos=u_gt_pos_items,
-                    gt_neg=u_gt_neg_items,
-                    pd_rank=item_rank,
-                    pd_scores=item_scores,
-                    item_indices=item_indices,
-                )
-                for mt in metrics
-            ]
-            if semantic_metrics:
-                semantic_ids = np.asarray(predictions[2])
-                if (semantic_ids.ndim != 2 or semantic_ids.shape[1] != catalog.shape[1] or
-                        not np.issubdtype(semantic_ids.dtype, np.integer)):
-                    raise ValueError("predicted Semantic IDs must be an integer array (n_predictions, SID_length)")
-                if len(u_gt_pos_items):
-                    extra_scores, distinct_count = _semantic_metric_scores(
-                        semantic_ids, tuple(catalog[test_pos_items]), group_sizes, semantic_metrics)
-                else:
-                    extra_scores = [0.0] * (2 * len(semantic_metrics))
-                    distinct_count = len({tuple(row) for row in semantic_ids if tuple(row) in group_sizes})
-                scores.extend(extra_scores)
-                short_queries += distinct_count < max_cutoff
-            for result, mt_score in zip(results, scores):
-                result[key].append(mt_score)
+    for (key, test_pos_items, *_), predictions in ranked_queries():
+        u_gt_pos_items, u_gt_neg_items = ground_truth(test_pos_items)
+        item_rank, item_scores = predictions[:2]
+        scores = [
+            mt.compute(
+                gt_pos=u_gt_pos_items,
+                gt_neg=u_gt_neg_items,
+                pd_rank=item_rank,
+                pd_scores=item_scores,
+                item_indices=item_indices,
+            )
+            for mt in metrics
+        ]
+        if semantic_metrics:
+            semantic_ids = np.asarray(predictions[2])
+            if (semantic_ids.ndim != 2 or semantic_ids.shape[1] != catalog.shape[1] or
+                    not np.issubdtype(semantic_ids.dtype, np.integer)):
+                raise ValueError("predicted Semantic IDs must be an integer array (n_predictions, SID_length)")
+            if len(u_gt_pos_items):
+                extra_scores, distinct_count = _semantic_metric_scores(
+                    semantic_ids, tuple(catalog[test_pos_items]), group_sizes, semantic_metrics)
+            else:
+                extra_scores = [0.0] * (2 * len(semantic_metrics))
+                distinct_count = len({tuple(row) for row in semantic_ids if tuple(row) in group_sizes})
+            scores.extend(extra_scores)
+            short_queries += distinct_count < max_cutoff
+        for result, mt_score in zip(results, scores):
+            result[key].append(mt_score)
 
     if short_queries:
         warnings.warn(

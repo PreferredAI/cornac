@@ -508,3 +508,21 @@ class TransformerRec(NextItemRecommender):
         )
         self.model.eval()
         return self.objective_.predict_scores(self.model, inp, pos)
+
+    def score_batch(self, user_indices, history_items, **kwargs):
+        inputs = []
+        for items in history_items:
+            inp, pos = self.objective_.prepare_score_input(
+                list(items), self.max_len, self.pad_idx
+            )
+            inputs.append(inp)
+        self.model.eval()
+        # every objective reads the same position for all queries
+        scores = self.objective_.predict_scores(self.model, inputs, pos)
+        # predict squeezes its output, so a batch of one comes back 1-D
+        scores = scores.reshape(len(inputs), -1)
+        empty = [len(items) == 0 for items in history_items]
+        if any(empty):
+            scores = scores.astype("float")
+            scores[empty] = 1.0
+        return scores

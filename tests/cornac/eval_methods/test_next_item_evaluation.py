@@ -22,13 +22,37 @@ import pandas as pd
 from cornac.data import FeatureModality, Reader
 from cornac.eval_methods import NextItemEvaluation
 from cornac.eval_methods.next_item_evaluation import ranking_eval
-from cornac.metrics import HitRatio, Recall
-from cornac.models import SPop
+from cornac.metrics import AUC, HitRatio, Recall
+from cornac.models import NextItemRecommender, SPop
 
 def _split_sids(dataset):
     """Raw session ids actually present in a built split."""
     inv = {v: k for k, v in dataset.sid_map.items()}
     return {inv[i] for i in dataset.sessions.keys()}
+
+
+class _PerQuery(NextItemRecommender):
+    def __init__(self):
+        super().__init__("PerQuery")
+        self.score_calls = 0
+
+    def score(self, user_idx, history_items, **kwargs):
+        self.score_calls += 1
+        return np.sin(
+            np.arange(self.total_items) * (len(history_items) + 1)
+            + sum(history_items)
+            + user_idx
+        )
+
+
+class _Batched(_PerQuery):
+    def __init__(self):
+        super().__init__()
+        self.batch_calls = 0
+
+    def score_batch(self, user_indices, history_items, **kwargs):
+        self.batch_calls += 1
+        return super().score_batch(user_indices, history_items, **kwargs)
 
 
 class TestNextItemEvaluation(unittest.TestCase):
@@ -100,6 +124,56 @@ class TestNextItemEvaluation(unittest.TestCase):
                 finally:
                     test_set.uir_tuple = (u_indices, i_indices, r_values)
                 np.testing.assert_array_equal(actual[0], expected[exclude_unknowns])
+
+    def test_ranking_eval_score_batch(self):
+        next_item_eval = NextItemEvaluation.from_splits(
+            train_data=self.data[:50], test_data=self.data[50:], fmt="USIT"
+        )
+        train_set, test_set = next_item_eval.train_set, next_item_eval.test_set
+        metrics = [HitRatio(k=5), Recall(k=5), AUC()]
+        # 3 queries in mode "last" and 8 in mode "next"
+        for mode, batch_size in (("last", 2), ("next", 3)):
+            for user_based in (True, False):
+                per_query = _PerQuery().fit(train_set)
+                batched = _Batched().fit(train_set)
+                expected = ranking_eval(
+                    per_query,
+                    metrics,
+                    train_set,
+                    test_set,
+                    user_based=user_based,
+                    mode=mode,
+                )
+                actual = ranking_eval(
+                    batched,
+                    metrics,
+                    train_set,
+                    test_set,
+                    user_based=user_based,
+                    mode=mode,
+                    batch_size=batch_size,
+                )
+                np.testing.assert_equal(actual, expected)
+                n_queries = per_query.score_calls
+                self.assertNotEqual(n_queries % batch_size, 0)
+                self.assertEqual(batched.score_calls, n_queries)
+                self.assertEqual(batched.batch_calls, -(-n_queries // batch_size))
+
+    def test_score_batch_default(self):
+        next_item_eval = NextItemEvaluation.from_splits(
+            train_data=self.data[:50], test_data=self.data[50:], fmt="USIT"
+        )
+        model = _PerQuery().fit(next_item_eval.train_set)
+        user_indices = [0, 1, 0]
+        history_items = [[0], [1, 2], [2, 0, 1]]
+        mapped_ids = [[0], [1, 2], [3, 4, 5]]
+        rows = [
+            model.score(u, history_items=h) for u, h in zip(user_indices, history_items)
+        ]
+        actual = model.score_batch(
+            user_indices, history_items, history_mapped_ids=mapped_ids
+        )
+        np.testing.assert_array_equal(actual, np.stack(rows))
 
 class TestFromTimestamps(unittest.TestCase):
     def setUp(self):
