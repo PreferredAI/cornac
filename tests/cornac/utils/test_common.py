@@ -54,6 +54,7 @@ class TestCommon(unittest.TestCase):
         self.assertEqual(1, clip(0, 1, 5))
         self.assertEqual(3, clip(3, 1, 5))
         self.assertEqual(5, clip(6, 1, 5))
+        self.assertEqual(4.5, clip(np.float64(4.5), 1, 5).item())
 
         npt.assert_array_equal(clip(np.asarray([0, 3, 6]), 1, 5),
                                np.asarray([1, 3, 5]))
