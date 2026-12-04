@@ -801,6 +801,36 @@ class NextItemRecommender(Recommender):
         """
         raise NotImplementedError("The algorithm is not able to make score prediction!")
 
+    def score_batch(self, user_indices, history_items, **kwargs):
+        """Predict the scores for all items for a batch of queries.
+        Override it to score the queries together; by default each query
+        goes through :meth:`score`.
+
+        Parameters
+        ----------
+        user_indices: list of int
+            The user index of each query.
+
+        history_items: list of lists
+            The history items of each query in sequential manner.
+
+        **kwargs:
+            Passed on to :meth:`score` for every query, except
+            ``history_mapped_ids``, which holds one entry per query.
+
+        Returns
+        -------
+        res : a 2-D Numpy array
+            One row per query, as :meth:`score` returns it for that query.
+
+        """
+        mapped_ids = kwargs.pop("history_mapped_ids", [None] * len(user_indices))
+        rows = [
+            self.score(u, history_items=h, history_mapped_ids=m, **kwargs)
+            for u, h, m in zip(user_indices, history_items, mapped_ids)
+        ]
+        return np.stack(rows)
+
 
 class SemanticIDMixin:
     """Optional Semantic ID capability for next-item recommenders.

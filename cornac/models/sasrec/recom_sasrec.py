@@ -314,3 +314,20 @@ class SASRec(NextItemRecommender):
         log_seq_t = torch.tensor([log_seq], dtype=torch.long, device=self.device)
         self.model.eval()
         return self.model.predict(user_idx, log_seq_t)
+
+    def score_batch(self, user_indices, history_items, **kwargs):
+        import torch
+
+        log_seqs = [
+            [self.pad_idx] * (self.max_len - len(items)) + list(items)[-self.max_len :]
+            for items in history_items
+        ]
+        log_seq_t = torch.tensor(log_seqs, dtype=torch.long, device=self.device)
+        self.model.eval()
+        # predict squeezes its output, so a batch of one comes back 1-D
+        scores = self.model.predict(user_indices, log_seq_t).reshape(len(log_seqs), -1)
+        empty = [len(items) == 0 for items in history_items]
+        if any(empty):
+            scores = scores.astype("float")
+            scores[empty] = 1.0
+        return scores
