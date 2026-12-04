@@ -174,6 +174,13 @@ def ranking_eval(
             if rating >= rating_threshold
         ]
 
+    def explicit_neg_items(csr_row):
+        return [
+            item_idx
+            for (item_idx, rating) in zip(csr_row.indices, csr_row.data)
+            if rating < rating_threshold
+        ]
+
     test_user_indices = set(test_set.uir_tuple[0])
     for user_idx in tqdm(
         test_user_indices, desc="Ranking", disable=not verbose, miniters=100
@@ -206,6 +213,10 @@ def ranking_eval(
         u_gt_pos_items = np.nonzero(u_gt_pos_mask)[0]
         u_gt_neg_items = np.nonzero(u_gt_neg_mask)[0]
 
+        u_gt_explicit_neg_items = np.intersect1d(
+            explicit_neg_items(test_mat.getrow(user_idx)), item_indices
+        )
+
         item_rank, item_scores = model.rank(
             user_idx=user_idx, item_indices=item_indices, k=max_k
         )
@@ -214,6 +225,7 @@ def ranking_eval(
             mt_score = mt.compute(
                 gt_pos=u_gt_pos_items,
                 gt_neg=u_gt_neg_items,
+                gt_explicit_neg=u_gt_explicit_neg_items,
                 pd_rank=item_rank,
                 pd_scores=item_scores,
                 item_indices=item_indices,

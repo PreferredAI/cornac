@@ -123,6 +123,100 @@ class NDCG(RankingMetric):
         return ndcg
 
 
+class SignedNDCG(RankingMetric):
+    r"""Signed Normalized Discount Cumulative Gain.
+
+    Signed NDCG extends NDCG to feedback with explicit negatives. A positive item in
+    the top@k list adds its discounted gain, an explicit negative item subtracts
+    ``gamma`` times its discounted gain, and an unlabeled item adds nothing:
+
+    .. math::
+        \mathrm{sDCG@k} = \sum_{r=1}^{k}
+        \frac{\mathbb{1}[i_r \in P] - \gamma \, \mathbb{1}[i_r \in N]}{\log_2(r + 1)}
+
+    The score is normalized by the ideal DCG of the positive items alone,
+    ``sum(1 / log2(r + 1) for r in 1..min(|P|, k))``. This equals the DCG of the
+    ideal list that ranks the positives first and the explicit negatives last
+    whenever the user has at least ``k`` candidate items that are not explicit
+    negatives, since no explicit negative then has to appear in the ideal top@k.
+    With no explicit negatives it equals :class:`NDCG`.
+
+    The score is at most 1 but is not confined to [-1, 1]: at the same rank, one
+    explicit negative cancels ``gamma`` positives. The lowest value for a user is
+    ``-gamma * sum(1 / log2(r + 1) for r in 1..min(|N|, k))`` divided by the ideal
+    DCG of the positives, about -7.04 for ``k=20``, ``gamma=1`` and one positive, so
+    users with few positives and many explicit negatives weigh more on the mean.
+    Report the mean together with the fraction of users below -1 and a lower-tail
+    quantile, and state ``k``, ``gamma`` and which users are evaluated (in the
+    reference paper, users with at least one positive and one explicit negative).
+
+    The ranking evaluation of
+    :class:`~cornac.eval_methods.BaseMethod` passes the test items rated below
+    ``rating_threshold`` as explicit negatives.
+
+    Parameters
+    ----------
+    k: int, optional, default: 20
+        The number of items in the top@k list. Must be a positive integer.
+
+    gamma: float, optional, default: 1.0
+        Weight of an explicit negative item relative to a positive item.
+        Must be finite and non-negative.
+
+    References
+    ----------
+    Sign-aware Recommendation Needs Sign-aware Evaluation.
+    NeurIPS 2026, Evaluations & Datasets Track. https://arxiv.org/abs/2609.33346
+
+    """
+
+    def __init__(self, k=20, gamma=1.0):
+        if not (isinstance(k, (int, np.integer)) and not isinstance(k, bool) and k > 0):
+            raise ValueError("k must be a positive integer")
+        if not (
+            isinstance(gamma, (int, float))
+            and not isinstance(gamma, bool)
+            and 0 <= gamma < np.inf
+        ):
+            raise ValueError("gamma must be a finite non-negative number")
+        RankingMetric.__init__(self, name="SignedNDCG@{}".format(k), k=int(k))
+        self.gamma = float(gamma)
+
+    def compute(self, gt_pos, pd_rank, gt_explicit_neg=None, **kwargs):
+        """Compute Signed Normalized Discounted Cumulative Gain score.
+
+        Parameters
+        ----------
+        gt_pos: Numpy array
+            Vector of positive items.
+
+        pd_rank: Numpy array
+            Item ranking prediction.
+
+        gt_explicit_neg: Numpy array, optional, default: None
+            Vector of explicit negative items, e.g., items rated below the
+            rating threshold. If None, no item is treated as an explicit negative.
+
+        **kwargs: For compatibility
+
+        Returns
+        -------
+        sndcg: A scalar
+            Signed Normalized Discounted Cumulative Gain score, 0 when there is no
+            positive item.
+
+        """
+        truncated_pd_rank = pd_rank[: self.k]
+        neg = [] if gt_explicit_neg is None else gt_explicit_neg
+        gain = np.isin(truncated_pd_rank, gt_pos).astype(float) - self.gamma * (
+            np.isin(truncated_pd_rank, neg) & ~np.isin(truncated_pd_rank, gt_pos)
+        ).astype(float)
+        sdcg = np.sum(gain / np.log2(np.arange(len(gain)) + 2))
+        n_ideal = min(len(gt_pos), self.k)
+        idcg = np.sum(1.0 / np.log2(np.arange(n_ideal) + 2))
+        return sdcg / idcg if idcg > 0 else 0.0
+
+
 class NCRR(RankingMetric):
     """Normalized Cumulative Reciprocal Rank.
 
