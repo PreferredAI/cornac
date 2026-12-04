@@ -27,8 +27,8 @@ from cornac.data import (
     SentimentModality,
 )
 from cornac.data import Dataset, Reader
-from cornac.metrics import MAE, AUC
-from cornac.models import MF
+from cornac.metrics import MAE, AUC, Recall
+from cornac.models import MF, MostPop
 
 
 class TestBaseMethod(unittest.TestCase):
@@ -194,6 +194,17 @@ class TestBaseMethod(unittest.TestCase):
         model = MF(k=1, max_iter=0)
         result = bm.evaluate(model, metrics=[MAE()], user_based=False)
         result.__str__()
+
+    def test_evaluate_val_only_item(self):
+        # item "d" is only in the validation data, so it is outside the test item range
+        bm = BaseMethod.from_splits(
+            train_data=[("u", "a", 4.0), ("u", "b", 3.0), ("v", "a", 5.0), ("v", "c", 4.0)],
+            test_data=[("u", "c", 5.0), ("v", "b", 5.0)],
+            val_data=[("u", "d", 3.0)],
+            exclude_unknowns=False,
+        )
+        result, _ = bm.evaluate(MostPop(), metrics=[Recall(k=3)], user_based=True, show_validation=False)
+        self.assertEqual(result.metric_avg_results["Recall@3"], 1.0)
 
 
 if __name__ == "__main__":
