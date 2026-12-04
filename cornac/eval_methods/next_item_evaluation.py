@@ -187,6 +187,7 @@ def ranking_eval(
 
     batched = (
         not semantic_metrics
+        and isinstance(model, NextItemRecommender)
         and type(model).score_batch is not NextItemRecommender.score_batch
         and type(model).rank is Recommender.rank
     )
