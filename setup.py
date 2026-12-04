@@ -331,6 +331,12 @@ if sys.platform.startswith("linux"):  # Linux supported only
         )
     ]
 
+if sys.platform.startswith("linux"):
+    # Python's own compiler flags on Linux often include -g, which adds debug
+    # info to the .so files; CFLAGS from the environment do not reach g++.
+    for ext in extensions:
+        ext.extra_compile_args = ext.extra_compile_args + ["-g0"]
+
 
 class CleanCommand(Command):
     description = "Remove build artifacts from the source tree"
