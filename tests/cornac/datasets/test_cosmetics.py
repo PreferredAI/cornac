@@ -30,8 +30,8 @@ class TestCosmetics(unittest.TestCase):
             test = cosmetics.load_test()
 
             self.assertEqual(len(train), 2069928)
-            self.assertEqual(len(val), 2302227)
-            self.assertEqual(len(test), 2300963)
+            self.assertEqual(len(val), 237331)
+            self.assertEqual(len(test), 226003)
 
 
 if __name__ == "__main__":

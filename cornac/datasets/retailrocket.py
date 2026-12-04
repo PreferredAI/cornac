@@ -14,6 +14,10 @@
 # ============================================================================
 """
 RetailRocket dataset: e-commerce web events (clicks, add to carts, transactions) data for 4.5 months.
+
+Each user's sessions are ordered by start time: the second-to-last session is the
+validation session, the last one is the test session, and the rest are training
+sessions.
 """
 
 from typing import List
@@ -36,9 +40,9 @@ def load_train(fmt="USIT", reader: Reader = None) -> List:
         Data in the form of a list of tuples (user, session, item, timestamp).
     """
     fpath = cache(
-        url="https://static.preferred.ai/cornac/datasets/retailrocket/train.zip",
+        url="https://static.preferred.ai/cornac/datasets/retailrocket/v2/train.zip",
         unzip=True,
-        relative_path="retailrocket/train.csv",
+        relative_path="retailrocket/v2/train.csv",
     )
     reader = Reader() if reader is None else reader
     return reader.read(fpath, fmt=fmt, sep=",")
@@ -58,9 +62,9 @@ def load_val(fmt="USIT", reader: Reader = None) -> List:
         Data in the form of a list of tuples (user, session, item, timestamp).
     """
     fpath = cache(
-        url="https://static.preferred.ai/cornac/datasets/retailrocket/val.zip",
+        url="https://static.preferred.ai/cornac/datasets/retailrocket/v2/val.zip",
         unzip=True,
-        relative_path="retailrocket/val.csv",
+        relative_path="retailrocket/v2/val.csv",
     )
     reader = Reader() if reader is None else reader
     return reader.read(fpath, fmt=fmt, sep=",")
@@ -80,9 +84,9 @@ def load_test(fmt="USIT", reader: Reader = None) -> List:
         Data in the form of a list of tuples (user, session, item, timestamp).
     """
     fpath = cache(
-        url="https://static.preferred.ai/cornac/datasets/retailrocket/test.zip",
+        url="https://static.preferred.ai/cornac/datasets/retailrocket/v2/test.zip",
         unzip=True,
-        relative_path="retailrocket/test.csv",
+        relative_path="retailrocket/v2/test.csv",
     )
     reader = Reader() if reader is None else reader
     return reader.read(fpath, fmt=fmt, sep=",")

@@ -30,13 +30,13 @@ class TestDiginetica(unittest.TestCase):
             val = diginetica.load_val()
             test = diginetica.load_test()
 
-            self.assertEqual(len(train), 7273)
-            self.assertEqual(len(val), 2460)
-            self.assertEqual(len(test), 2413)
+            self.assertEqual(len(train), 7249)
+            self.assertEqual(len(val), 2513)
+            self.assertEqual(len(test), 2384)
 
-            # 'session-aware' returns the full cumulative file (held-out + history)
-            self.assertEqual(len(diginetica.load_val(mode="session-aware")), 9733)
-            self.assertEqual(len(diginetica.load_test(mode="session-aware")), 9686)
+            # 'session-aware' adds the training sessions before the held-out ones
+            self.assertEqual(len(diginetica.load_val(mode="session-aware")), 9762)
+            self.assertEqual(len(diginetica.load_test(mode="session-aware")), 9633)
 
 
 if __name__ == "__main__":

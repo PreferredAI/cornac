@@ -30,8 +30,8 @@ class TestRetailRocket(unittest.TestCase):
             test = retailrocket.load_test()
 
             self.assertEqual(len(train), 172626)
-            self.assertEqual(len(val), 202035)
-            self.assertEqual(len(test), 201408)
+            self.assertEqual(len(val), 30859)
+            self.assertEqual(len(test), 27332)
 
 
 if __name__ == "__main__":
