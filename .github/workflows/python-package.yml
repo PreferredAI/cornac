@@ -15,7 +15,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Setup Python 3.13
+      uses: actions/setup-python@v7
+      with:
+        python-version: "3.13"
+
+    - name: Install Ruff
+      run: pip install ruff
+
+    - name: Lint with Ruff
+      # Syntax errors and undefined names only: existing code does not pass the full rule set in pyproject.toml
+      run: ruff check --select E9,F63,F7,F82 .
+
   build:
+    needs: lint
     name: Python ${{ matrix.python-version }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -50,7 +69,7 @@ jobs:
       run: python${{ matrix.python-version }} -m pip install wheel setuptools pip --upgrade
   
     - name: Install other dependencies
-      run: python${{ matrix.python-version }} -m pip install Cython pytest pytest-cov flake8 "numpy>${{ env.LIMIT_NUMPY_VERSION }}" scipy
+      run: python${{ matrix.python-version }} -m pip install Cython pytest "numpy>${{ env.LIMIT_NUMPY_VERSION }}" scipy
 
     - name: Build extensions and install test dependencies
       run: python${{ matrix.python-version }} -m pip install -e .[tests]
@@ -58,16 +77,9 @@ jobs:
     - name: Display numpy version
       run: python${{ matrix.python-version }} -c "import numpy; print(numpy.__version__)"
 
-    - name: Lint with flake8
-      run: |
-        # stop the build if there are Python syntax errors or undefined names
-        flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
-        # exit-zero treats all errors as warnings. The GitHub editor is 127 chars wide
-        flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
-    
     - name: Test with pytest
       run: |
-        python${{ matrix.python-version }} -m pytest --cov=cornac
+        python${{ matrix.python-version }} -m pytest
 
     - name: Test running first_example.py
       run: |
