@@ -33,7 +33,7 @@ In existing files, format only the lines you changed, as [Code Style](CONTRIBUTI
 ## Before you commit
 
 - Keep the pull request to the change that was asked for: no planning notes, notebooks, scratch scripts, debug code, unrelated fixes or reformatting.
-- Look at what you commit. Tests leave a `saved_models/` folder in the repository root, and a docs build rewrites `docs/source/_static/models/data.js`; neither belongs in the pull request. `*.csv`, `*.zip` and `*.pickle` files are git-ignored, so a new data file in one of these formats is left out without a warning.
+- Look at what you commit. Tests leave a `saved_models/` folder in the repository root, which does not belong in the pull request. `*.csv`, `*.zip` and `*.pickle` files are git-ignored, so a new data file in one of these formats is left out without a warning.
 - Report only the tests and examples you ran, and claim no more than their output shows.
 
 [Models and Tasks](docs/source/user/tasks.rst) describes the task types and the base class, dataset and evaluation method each one uses, and [tutorials/add_model.md](tutorials/add_model.md) walks through adding a model.

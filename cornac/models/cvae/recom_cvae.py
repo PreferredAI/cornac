@@ -84,7 +84,7 @@ class CVAE(Recommender):
     Collaborative Variational Autoencoder for Recommender Systems
     X. Li and J. She ACM SIGKDD International Conference on Knowledge Discovery and Data Mining 2017
 
-    http://eelxpeng.github.io/assets/paper/Collaborative_Variational_Autoencoder.pdf
+    https://doi.org/10.1145/3097983.3098077
 
     """
 

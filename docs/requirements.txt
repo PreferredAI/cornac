@@ -2,6 +2,6 @@ Cython>=3.0.5
 numpy>2.0.0
 scipy>=1.11.3
 pydata-sphinx-theme>=0.14.1
-sphinx_design>=0.5.0
+sphinx_design>=0.8.0
 sphinx-copybutton>=0.5.2
 myst_parser>=2.0.0
