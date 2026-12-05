@@ -14,11 +14,13 @@
 # ============================================================================
 
 import unittest
+from unittest.mock import patch
 
+import numpy as np
 import numpy.testing as npt
 import pandas as pd
 
-from cornac.eval_methods import BaseMethod
+from cornac.eval_methods import BaseMethod, ranking_eval
 from cornac.data import (
     FeatureModality,
     TextModality,
@@ -27,7 +29,7 @@ from cornac.data import (
     SentimentModality,
 )
 from cornac.data import Dataset, Reader
-from cornac.metrics import MAE, AUC, Recall
+from cornac.metrics import MAE, AUC, MRR, NDCG, Recall
 from cornac.models import MF, MostPop
 
 
@@ -194,6 +196,32 @@ class TestBaseMethod(unittest.TestCase):
         model = MF(k=1, max_iter=0)
         result = bm.evaluate(model, metrics=[MAE()], user_based=False)
         result.__str__()
+
+    def test_ranking_eval_full_ranking(self):
+        # several hundred candidates, so that argpartition leaves the tail unsorted
+        rng = np.random.RandomState(1)
+        data = [
+            (str(u), str(i), float(rng.randint(1, 6)))
+            for u in range(30)
+            for i in rng.choice(400, 40, replace=False)
+        ]
+        train_data = [x for j, x in enumerate(data) if j % 40 < 38]
+        test_data = [x for j, x in enumerate(data) if j % 40 >= 38]
+        bm = BaseMethod.from_splits(train_data=train_data, test_data=test_data)
+        model = MF(k=2, max_iter=10, seed=1).fit(bm.train_set)
+
+        metrics = [MRR(), NDCG()]
+        _, alone = ranking_eval(model, metrics, bm.train_set, bm.test_set)
+        _, mixed = ranking_eval(
+            model, metrics + [Recall(k=2)], bm.train_set, bm.test_set
+        )
+        self.assertEqual(alone[0], mixed[0])
+        self.assertEqual(alone[1], mixed[1])
+
+        # AUC does not read the ranked list, so the top-k ranking is enough
+        with patch.object(model, "rank", wraps=model.rank) as rank:
+            ranking_eval(model, [AUC(), Recall(k=2)], bm.train_set, bm.test_set)
+        self.assertEqual(rank.call_args.kwargs["k"], 2)
 
     def test_evaluate_val_only_item(self):
         # item "d" is only in the validation data, so it is outside the test item range
