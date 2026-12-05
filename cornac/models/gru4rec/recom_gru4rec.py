@@ -315,10 +315,19 @@ class GRU4Rec(NextItemRecommender):
 
         if len(history_items) == 0:
             return np.ones(self.total_items, dtype="float")
-        scores = _score(self.model, self.layers, self.device, history_items)
-        if scores is None:
-            return np.ones(self.total_items, dtype="float")
+        scores = _score(self.model, self.layers, self.device, [history_items])[0]
         # The output embedding has a +1 padding row; trim if present.
         if scores.shape[-1] == self.total_items + 1:
             scores = scores[: self.total_items]
+        return scores
+
+    def score_batch(self, user_indices, history_items, **kwargs):
+        from .gru4rec import score as _score
+
+        scores = _score(self.model, self.layers, self.device, history_items)
+        scores = scores[:, : self.total_items]
+        empty = [len(items) == 0 for items in history_items]
+        if any(empty):
+            scores = scores.astype("float")
+            scores[empty] = 1.0
         return scores

@@ -283,25 +283,33 @@ class GRU4RecModel(nn.Module):
         return R
 
 
-def score(model, layers, device, history_items):
-    """Score all items given a flat ``history_items`` list of integers.
+@torch.no_grad()
+def score(model, layers, device, histories):
+    """Score all items for each history in ``histories``, a list of item
+    id sequences of any lengths.
 
-    Returns a numpy array of length ``n_items`` (or ``n_items + 1`` if the
-    output embedding includes a padding row; in that case the caller is
-    responsible for trimming).
+    Returns a numpy array of shape ``(len(histories), n_items + 1)``; the
+    last column is the padding item, which the caller trims.
     """
     model.eval()
-    H = []
-    for i in range(len(layers)):
-        H.append(torch.zeros((1, layers[i]), dtype=torch.float32, requires_grad=False, device=device))
-    O = None
-    for iid in history_items:
-        O = model.forward(
-            torch.tensor([iid], requires_grad=False, device=device),
-            H,
-            None,
-            training=False,
-        )
-    if O is None:
-        return None
-    return O.squeeze().cpu().detach().numpy()
+    # longest history first, so the histories still running at a step are a prefix
+    order = np.argsort([-len(items) for items in histories], kind="stable")
+    lengths = np.array([len(histories[r]) for r in order])
+    X = np.zeros((len(order), lengths.max(initial=0)), dtype=np.int64)
+    for row, r in enumerate(order):
+        X[row, : lengths[row]] = histories[r]
+    X = torch.from_numpy(X).to(device)
+    H = [
+        torch.zeros((len(order), n), dtype=torch.float32, device=device) for n in layers
+    ]
+    for t in range(X.shape[1]):
+        n = int((lengths > t).sum())
+        Ht = [h[:n] for h in H]
+        E = model.embed(X[:n, t], Ht, None)[0]
+        if not (model.constrained_embedding or model.embedding):
+            Ht[0] = E
+        model.hidden_step(E, Ht)
+        for h, ht in zip(H, Ht):
+            h[:n] = ht
+    scores = model.score_items(H[-1], model.Wy.weight, model.By.weight)
+    return scores.cpu().numpy()[np.argsort(order)]
