@@ -15,6 +15,7 @@
 
 import unittest
 import warnings
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -22,8 +23,8 @@ import pandas as pd
 from cornac.data import FeatureModality, Reader
 from cornac.eval_methods import NextItemEvaluation
 from cornac.eval_methods.next_item_evaluation import ranking_eval
-from cornac.metrics import AUC, HitRatio, Recall
-from cornac.models import NextItemRecommender, SPop
+from cornac.metrics import AUC, MRR, NDCG, HitRatio, Recall
+from cornac.models import NextItemRecommender, SemanticIDMixin, SPop
 
 def _split_sids(dataset):
     """Raw session ids actually present in a built split."""
@@ -53,6 +54,23 @@ class _Batched(_PerQuery):
     def score_batch(self, user_indices, history_items, **kwargs):
         self.batch_calls += 1
         return super().score_batch(user_indices, history_items, **kwargs)
+
+
+class _PerQuerySID(_PerQuery, SemanticIDMixin):
+    def semantic_id_catalog(self):
+        return (np.arange(self.total_items) % 3).reshape(-1, 1)
+
+    def _score_with_semantic_ids(self, user_idx, history_items, **kwargs):
+        scores = self.score(user_idx, history_items)
+        return scores, self._semantic_ids_from_scores(scores)
+
+
+class _BatchedSID(_Batched, _PerQuerySID):
+    def _score_batch_with_semantic_ids(self, user_indices, history_items, **kwargs):
+        self.batch_calls += 1
+        return super()._score_batch_with_semantic_ids(
+            user_indices, history_items, **kwargs
+        )
 
 
 class TestNextItemEvaluation(unittest.TestCase):
@@ -158,6 +176,73 @@ class TestNextItemEvaluation(unittest.TestCase):
                 self.assertNotEqual(n_queries % batch_size, 0)
                 self.assertEqual(batched.score_calls, n_queries)
                 self.assertEqual(batched.batch_calls, -(-n_queries // batch_size))
+
+    def test_ranking_eval_top_k(self):
+        # several hundred candidates, so that argpartition leaves the tail unsorted
+        rng = np.random.RandomState(1)
+        data = [
+            (str(s % 30), str(s), str(i), s * 10 + t)
+            for s in range(180)
+            for t, i in enumerate(rng.choice(400, 5, replace=False))
+        ]
+        next_item_eval = NextItemEvaluation.from_splits(
+            train_data=data[:750], test_data=data[750:], fmt="USIT"
+        )
+        train_set, test_set = next_item_eval.train_set, next_item_eval.test_set
+        self.assertGreater(train_set.num_items, 300)
+        metrics = [Recall(k=5), NDCG(k=10), AUC()]
+        # MRR fails on a query whose target item is excluded as unknown
+        kwargs = dict(mode="next", exclude_unknowns=False)
+        for model, method in ((_PerQuery(), "rank"), (_Batched(), "_rank_from_scores")):
+            model.fit(train_set)
+            with patch.object(model, method, wraps=getattr(model, method)) as rank:
+                _, top_k = ranking_eval(model, metrics, train_set, test_set, **kwargs)
+            self.assertEqual(rank.call_args.kwargs["k"], 10)
+
+            # MRR reads the whole ranking, and the other metrics keep their values
+            with patch.object(model, method, wraps=getattr(model, method)) as rank:
+                _, full = ranking_eval(model, metrics + [MRR()], train_set, test_set, **kwargs)
+            self.assertEqual(rank.call_args.kwargs["k"], -1)
+            np.testing.assert_equal(top_k, full[:3])
+
+    def test_ranking_eval_score_batch_semantic_ids(self):
+        next_item_eval = NextItemEvaluation.from_splits(
+            train_data=self.data[:50], test_data=self.data[50:], fmt="USIT"
+        )
+        train_set, test_set = next_item_eval.train_set, next_item_eval.test_set
+        metrics = [HitRatio(k=5), Recall(k=5), NDCG(k=5), AUC()]
+        for semantic_id_metrics in (False, True):
+            for mode, batch_size in (("last", 2), ("next", 3)):
+                for user_based in (True, False):
+                    per_query = _PerQuerySID().fit(train_set)
+                    batched = _BatchedSID().fit(train_set)
+                    kwargs = dict(
+                        user_based=user_based,
+                        mode=mode,
+                        semantic_id_metrics=semantic_id_metrics,
+                    )
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore")
+                        expected = ranking_eval(
+                            per_query, metrics, train_set, test_set, **kwargs
+                        )
+                        actual = ranking_eval(
+                            batched,
+                            metrics,
+                            train_set,
+                            test_set,
+                            batch_size=batch_size,
+                            **kwargs,
+                        )
+                    np.testing.assert_equal(actual, expected)
+                    # Recall@5 and NDCG@5 each add a SID and a CCE view
+                    self.assertEqual(
+                        len(actual[0]), len(metrics) + 4 * semantic_id_metrics
+                    )
+                    n_queries = per_query.score_calls
+                    self.assertNotEqual(n_queries % batch_size, 0)
+                    self.assertEqual(batched.score_calls, n_queries)
+                    self.assertEqual(batched.batch_calls, -(-n_queries // batch_size))
 
     def test_score_batch_default(self):
         next_item_eval = NextItemEvaluation.from_splits(
