@@ -848,6 +848,40 @@ class SemanticIDMixin:
         """Return full item scores and ranked complete IDs from one inference."""
         raise NotImplementedError
 
+    def _score_batch_with_semantic_ids(self, user_indices, history_items, **kwargs):
+        """Return item scores and ranked complete IDs for a batch of queries.
+        Override it to decode the queries together; by default each query
+        goes through :meth:`_score_with_semantic_ids`.
+
+        Parameters
+        ----------
+        user_indices: list of int
+            The user index of each query.
+
+        history_items: list of lists
+            The history items of each query in sequential manner.
+
+        **kwargs:
+            Passed on to :meth:`_score_with_semantic_ids` for every query,
+            except ``history_mapped_ids``, which holds one entry per query.
+
+        Returns
+        -------
+        (scores, semantic_ids): tuple
+            A 2-D Numpy array with one row of item scores per query, and a
+            list with the ranked complete IDs of each query, both as
+            :meth:`_score_with_semantic_ids` returns them for that query.
+
+        """
+        mapped_ids = kwargs.pop("history_mapped_ids", [None] * len(user_indices))
+        results = [
+            self._score_with_semantic_ids(
+                u, history_items=h, history_mapped_ids=m, **kwargs
+            )
+            for u, h, m in zip(user_indices, history_items, mapped_ids)
+        ]
+        return np.stack([scores for scores, _ in results]), [ids for _, ids in results]
+
     def rank_with_semantic_ids(self, user_idx, item_indices=None, k=-1, **kwargs):
         """Return item ranks, aligned item scores and raw ranked Semantic IDs.
 

@@ -20,6 +20,7 @@ from collections import defaultdict
 import numpy as np
 from tqdm.auto import trange
 
+from ..recommender import NextItemRecommender, SemanticIDMixin
 from ..tiger.recom_tiger import TIGER
 
 
@@ -529,6 +530,11 @@ class LETTER(TIGER):
         self.best_val_loss = None if best_state is None else best_loss
         if best_state is not None:
             self.model.load_state_dict(best_state)
+
+    # LETTER encodes histories without padding and scores an end token, so it
+    # keeps per-query decoding instead of TIGER's batched beam search
+    score_batch = NextItemRecommender.score_batch
+    _score_batch_with_semantic_ids = SemanticIDMixin._score_batch_with_semantic_ids
 
     def _predict_history(self, history_items, return_semantic_ids=False):
         import torch

@@ -268,6 +268,50 @@ class TIGERSeq2Seq(nn.Module):
         return beams, beam_lp.cpu().numpy()
 
     @torch.no_grad()
+    def generate_beam_batch(self, enc_tokens, enc_mask, n_beams, prefix_children):
+        """Constrained beam search for a batch of histories, giving each
+        history what :meth:`generate_beam` gives it alone. Returns a list of
+        sid tuples and an array of log-probs per history, sorted descending.
+        """
+        batch = enc_tokens.size(0)
+        enc_out = self.encode_history(enc_tokens, enc_mask)  # (B, S, d)
+        beams = [[()] for _ in range(batch)]
+        beam_lp = enc_out.new_zeros(batch, 1)
+        for level, size in enumerate(self.level_sizes):
+            n_b = beam_lp.size(1)
+            dec_sids = None
+            if level > 0:
+                dec_sids = torch.tensor(beams, dtype=torch.long, device=enc_out.device)
+                dec_sids = dec_sids.view(batch * n_b, level)
+            h = self._decode(
+                dec_sids,
+                enc_out.repeat_interleave(n_b, 0),
+                enc_mask.repeat_interleave(n_b, 0),
+            )
+            logp = F.log_softmax(self.heads[level](h[:, -1]), dim=-1).view(
+                batch, n_b, size
+            )
+            allowed = np.zeros((batch, n_b, size), dtype=bool)
+            for b, row in enumerate(beams):
+                for i, beam in enumerate(row):
+                    allowed[b, i, prefix_children[level][beam]] = True
+            allowed = torch.from_numpy(allowed).to(enc_out.device)
+            total = (
+                (beam_lp.unsqueeze(2) + logp)
+                .masked_fill(~allowed, float("-inf"))
+                .view(batch, -1)
+            )
+            # every trie prefix has a child, so all histories keep the same beam count
+            k = min(n_beams, int(torch.isfinite(total).sum(1).min()))
+            top = total.topk(k, dim=1)
+            beams = [
+                [row[j // size] + (j % size,) for j in indices]
+                for row, indices in zip(beams, top.indices.tolist())
+            ]
+            beam_lp = top.values
+        return beams, list(beam_lp.cpu().numpy())
+
+    @torch.no_grad()
     def score_all_items(self, enc_tokens, enc_mask, sid_table, batch_size):
         """Exact teacher-forced log-likelihood of every item's semantic ID for a
         single history (batch size 1). sid_table: (N, num_levels) un-offset codes.

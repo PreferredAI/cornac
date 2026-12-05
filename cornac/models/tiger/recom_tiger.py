@@ -614,3 +614,50 @@ class TIGER(NextItemRecommender, SemanticIDMixin):
         if len(history_items) == 0:
             return np.ones(self.total_items, dtype="float")
         return self._predict_history(history_items)
+
+    def _predict_histories(self, history_items):
+        """Beam scoring of several histories in one batch. Returns item
+        scores (one row per history) and the list of generated IDs, as
+        :meth:`_score_with_semantic_ids` returns them for each history."""
+        import torch
+
+        width = self.sid_table.shape[1]
+        scores = np.ones((len(history_items), self.total_items), dtype="float")
+        semantic_ids = [np.empty((0, width), dtype="int64")] * len(history_items)
+        rows = [i for i, items in enumerate(history_items) if len(items) > 0]
+        if not rows:
+            return scores, semantic_ids
+        self._ensure_device(torch)
+        hists = []
+        for i in rows:
+            hist = list(history_items[i])[-self.max_len :]
+            hists.append([self.pad_idx] * (self.max_len - len(hist)) + hist)
+        enc_tokens_t = torch.tensor(
+            self.enc_token_table[hists].reshape(len(rows), -1),
+            dtype=torch.long,
+            device=self.device_,
+        )
+        enc_mask_t = (enc_tokens_t != 0).float()
+        self.model.eval()
+        beams, logps = self.model.generate_beam_batch(
+            enc_tokens_t, enc_mask_t, self.n_beams, self.prefix_children
+        )
+        for i, row_beams, row_logps in zip(rows, beams, logps):
+            scores[i] = -1e10
+            for sid, lp in zip(row_beams, row_logps):
+                if sid in self.sid_to_item:
+                    scores[i, self.sid_to_item[sid]] = lp
+            semantic_ids[i] = np.asarray(row_beams, dtype="int64").reshape(-1, width)
+        return scores, semantic_ids
+
+    def score_batch(self, user_indices, history_items, **kwargs):
+        if self.scoring != "beam":
+            return super().score_batch(user_indices, history_items, **kwargs)
+        return self._predict_histories(history_items)[0]
+
+    def _score_batch_with_semantic_ids(self, user_indices, history_items, **kwargs):
+        if self.scoring != "beam":
+            return super()._score_batch_with_semantic_ids(
+                user_indices, history_items, **kwargs
+            )
+        return self._predict_histories(history_items)
