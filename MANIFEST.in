@@ -4,7 +4,6 @@ graft docs
 graft examples
 graft cornac/models
 graft cornac/utils
-prune .circleci
 prune .github
 prune assets
 prune tests
