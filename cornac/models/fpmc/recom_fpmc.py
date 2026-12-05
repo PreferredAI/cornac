@@ -269,3 +269,26 @@ class FPMC(NextItemRecommender):
             i_t = torch.tensor([last], dtype=torch.long, device=self.device)
             cdds = torch.arange(self.total_items, dtype=torch.long, device=self.device)
             return self.model.predict(u_t, i_t, cdds)
+
+    def score_batch(self, user_indices, history_items, **kwargs):
+        import torch
+
+        # empty histories read the padding item; their rows are reset below
+        last = [
+            int(items[-1]) if len(items) else self.pad_idx for items in history_items
+        ]
+        u_idx = [
+            u if 0 <= u < self.total_users else self.total_users for u in user_indices
+        ]
+        self.model.eval()
+        with torch.no_grad():
+            u_t = torch.tensor(u_idx, dtype=torch.long, device=self.device)
+            i_t = torch.tensor(last, dtype=torch.long, device=self.device)
+            cdds = torch.arange(self.total_items, dtype=torch.long, device=self.device)
+            # predict squeezes its output, so a batch of one comes back 1-D
+            scores = self.model.predict(u_t, i_t, cdds).reshape(len(last), -1)
+        empty = [len(items) == 0 for items in history_items]
+        if any(empty):
+            scores = scores.astype("float")
+            scores[empty] = 1.0
+        return scores
