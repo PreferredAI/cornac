@@ -636,15 +636,15 @@ class ComparERObj(Recommender):
                       A.data.astype(np.float32), A_uids, A.indices,
                       self.U1, self.U2, self.V, self.H1, self.H2)
 
-    def score(self, user_id, item_id=None):
+    def score(self, user_idx, item_idx=None):
         """Predict the scores/ratings of a user for an item.
 
         Parameters
         ----------
-        user_id: int, required
+        user_idx: int, required
             The index of the user for whom to perform score prediction.
 
-        item_id: int, optional, default: None
+        item_idx: int, optional, default: None
             The index of the item for that to perform score prediction.
             If None, scores for all known items will be returned.
 
@@ -654,17 +654,17 @@ class ComparERObj(Recommender):
             Relative scores that the user gives to the item or to all known items
 
         """
-        if self.is_unknown_user(user_id):
-            raise ScoreException("Can't make score prediction for user %d" % user_id)
+        if self.is_unknown_user(user_idx):
+            raise ScoreException("Can't make score prediction for user %d" % user_idx)
 
-        if item_id is not None and self.is_unknown_item(item_id):
-            raise ScoreException("Can't make score prediction for item %d" % item_id)
+        if item_idx is not None and self.is_unknown_item(item_idx):
+            raise ScoreException("Can't make score prediction for item %d" % item_idx)
             
-        if item_id is None:
-            item_scores = self.U2.dot(self.U1[user_id, :]) + self.H2.dot(self.H1[user_id, :])
+        if item_idx is None:
+            item_scores = self.U2.dot(self.U1[user_idx, :]) + self.H2.dot(self.H1[user_idx, :])
             return item_scores
         else:
-            item_score = self.U2[item_id, :].dot(self.U1[user_id, :]) + self.H2[item_id, :].dot(self.H1[user_id, :])
+            item_score = self.U2[item_idx, :].dot(self.U1[user_idx, :]) + self.H2[item_idx, :].dot(self.H1[user_idx, :])
             return item_score
 
     def rank(self, user_idx, item_indices=None, k=-1):
