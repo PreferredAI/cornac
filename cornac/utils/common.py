@@ -89,10 +89,7 @@ def clip(values, lower_bound, upper_bound):
     res: Numpy array
         Clipped values in range [lower_bound, upper_bound]
     """
-    values = np.where(values > upper_bound, upper_bound, values)
-    values = np.where(values < lower_bound, lower_bound, values)
-
-    return values
+    return np.minimum(np.maximum(values, lower_bound), upper_bound)
 
 
 def intersects(x, y, assume_unique=False):

@@ -28,6 +28,7 @@ from ..data import SentimentModality
 from ..data import Dataset
 from ..metrics import RatingMetric
 from ..metrics import RankingMetric
+from ..metrics import AUC, MAP
 from ..experiment.result import Result
 from ..utils import get_rng
 from ..utils.common import df_to_tuples
@@ -85,6 +86,8 @@ def rating_eval(model, metrics, test_set, user_based=False, verbose=False):
 
     gt_mat = test_set.csr_matrix
     pd_mat = csr_matrix((r_preds, (u_indices, i_indices)), shape=gt_mat.shape)
+    gt_rows = np.split(gt_mat.data, gt_mat.indptr[1:-1])
+    pd_rows = np.split(pd_mat.data, pd_mat.indptr[1:-1])
 
     test_user_indices = set(u_indices)
     for mt in metrics:
@@ -92,8 +95,8 @@ def rating_eval(model, metrics, test_set, user_based=False, verbose=False):
             user_results.append(
                 {
                     user_idx: mt.compute(
-                        gt_ratings=gt_mat.getrow(user_idx).data,
-                        pd_ratings=pd_mat.getrow(user_idx).data,
+                        gt_ratings=gt_rows[user_idx],
+                        pd_ratings=pd_rows[user_idx],
                     ).item()
                     for user_idx in test_user_indices
                 }
@@ -158,7 +161,9 @@ def ranking_eval(
     if len(metrics) == 0:
         return [], []
 
-    max_k = max(m.k for m in metrics)
+    # AUC and MAP read the scores; any other metric with k=-1 needs the full ranking
+    rank_ks = [m.k for m in metrics if not isinstance(m, (AUC, MAP))]
+    max_k = max(rank_ks) if rank_ks and min(rank_ks) > 0 else -1
 
     avg_results = []
     user_results = [{} for _ in enumerate(metrics)]
@@ -167,18 +172,15 @@ def ranking_eval(
     train_mat = train_set.csr_matrix
     val_mat = None if val_set is None else val_set.csr_matrix
 
-    def pos_items(csr_row):
-        return [
-            item_idx
-            for (item_idx, rating) in zip(csr_row.indices, csr_row.data)
-            if rating >= rating_threshold
-        ]
+    def pos_items(mat, user_idx):
+        start, end = mat.indptr[user_idx], mat.indptr[user_idx + 1]
+        return mat.indices[start:end][mat.data[start:end] >= rating_threshold]
 
     test_user_indices = set(test_set.uir_tuple[0])
     for user_idx in tqdm(
         test_user_indices, desc="Ranking", disable=not verbose, miniters=100
     ):
-        test_pos_items = pos_items(test_mat.getrow(user_idx))
+        test_pos_items = pos_items(test_mat, user_idx)
         if len(test_pos_items) == 0:
             continue
 
@@ -186,17 +188,19 @@ def ranking_eval(
         u_gt_pos_mask = np.zeros(test_set.num_items, dtype="int")
         u_gt_pos_mask[test_pos_items] = 1
 
-        val_pos_items = [] if val_mat is None else pos_items(val_mat.getrow(user_idx))
+        val_pos_items = [] if val_mat is None else pos_items(val_mat, user_idx)
         train_pos_items = (
-            pos_items(train_mat.getrow(user_idx))
+            pos_items(train_mat, user_idx)
             if user_idx < train_mat.shape[0]
             else []
         )
 
         # binary mask for ground-truth negative items, removing all positive items
         u_gt_neg_mask = np.ones(test_set.num_items, dtype="int")
+        u_gt_neg_mask[test_pos_items] = 0
         known_val_items = [i for i in val_pos_items if i < test_set.num_items]
-        u_gt_neg_mask[test_pos_items + known_val_items + train_pos_items] = 0
+        u_gt_neg_mask[known_val_items] = 0
+        u_gt_neg_mask[train_pos_items] = 0
 
         # filter items being considered for evaluation
         if exclude_unknowns:

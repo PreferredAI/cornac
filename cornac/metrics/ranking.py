@@ -14,7 +14,6 @@
 # ============================================================================
 
 import numpy as np
-from scipy.stats import rankdata
 
 
 class RankingMetric:
@@ -117,7 +116,8 @@ class NDCG(RankingMetric):
 
         """
         dcg = self.dcg_score(gt_pos, pd_rank, self.k)
-        idcg = self.dcg_score(gt_pos, gt_pos, self.k)
+        n_pos = min(len(gt_pos), self.k) if self.k > 0 else len(gt_pos)
+        idcg = np.sum(1 / np.log2(np.arange(n_pos) + 2))
         ndcg = dcg / idcg
 
         return ndcg
@@ -478,11 +478,11 @@ class AUC(RankingMetric):
         )
 
         pos_scores = pd_scores[gt_pos_mask]
-        neg_scores = pd_scores[gt_neg_mask]
-        ui_scores = np.repeat(pos_scores, len(neg_scores))
-        uj_scores = np.tile(neg_scores, len(pos_scores))
+        neg_scores = np.sort(pd_scores[gt_neg_mask])
+        # number of negatives scored strictly below each positive
+        num_correct = np.searchsorted(neg_scores, pos_scores).sum()
 
-        return (ui_scores > uj_scores).sum() / len(uj_scores)
+        return num_correct / (len(pos_scores) * len(neg_scores))
 
 
 class MAP(RankingMetric):
@@ -520,8 +520,10 @@ class MAP(RankingMetric):
 
         """
         relevant = np.isin(item_indices, gt_pos)
-        rank = rankdata(-pd_scores, "max")[relevant]
-        L = rankdata(-pd_scores[relevant], "max")
+        rel_scores = pd_scores[relevant]
+        # rank with ties counted as "max" = n - number of strictly lower scores
+        rank = len(pd_scores) - np.searchsorted(np.sort(pd_scores), rel_scores)
+        L = len(rel_scores) - np.searchsorted(np.sort(rel_scores), rel_scores)
         ans = (L / rank).mean()
 
         return ans

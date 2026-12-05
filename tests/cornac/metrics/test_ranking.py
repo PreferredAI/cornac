@@ -68,6 +68,13 @@ class TestRanking(unittest.TestCase):
             float("{:.2f}".format(ndcg_2.compute(gt_pos, pd_rank))),
         )
 
+        gt_pos = np.asarray([0, 2])  # [1, 3]
+        pd_rank = np.asarray([1, 0, 3, 2])  # [2, 1, 4, 3]
+        dcg = 1 / np.log2(3) + 1 / np.log2(5)
+        idcg = 1 + 1 / np.log2(3)
+        self.assertAlmostEqual(dcg / idcg, ndcg.compute(gt_pos, pd_rank))
+        self.assertAlmostEqual(dcg / idcg, NDCG(k=5).compute(gt_pos, pd_rank))
+
     def test_ncrr(self):
         ncrr = NCRR()
 
@@ -271,6 +278,17 @@ class TestRanking(unittest.TestCase):
         auc_score = auc.compute(item_indices, pd_scores, gt_pos, gt_neg)
         self.assertEqual(0.5, auc_score)
 
+        # tied scores count as incorrectly ordered pairs
+        gt_pos = np.array([0, 3])  # [1, 0, 0, 1]
+        pd_scores = np.array([0.5, 0.5, 0.2, 0.8])
+        self.assertEqual(0.75, auc.compute(item_indices, pd_scores, gt_pos))
+
+        gt_pos = np.array([0, 1])  # [1, 1, 0, 0]
+        pd_scores = np.array([0.5, 0.5, 0.5, 0.2])
+        self.assertEqual(0.5, auc.compute(item_indices, pd_scores, gt_pos))
+        self.assertEqual(0.0, auc.compute(item_indices, pd_scores, gt_pos, [2]))
+        self.assertEqual(1.0, auc.compute(item_indices, pd_scores, gt_pos, [3]))
+
     def test_map(self):
         mAP = MAP()
 
@@ -290,6 +308,17 @@ class TestRanking(unittest.TestCase):
         item_indices = np.arange(10)
         gt_pos = np.array([1, 3, 5])  # [0, 1, 0, 1, 0, 1, 0, 0, 0, 0]
         pd_scores = np.linspace(0.0, 1.0, len(item_indices))[::-1]
+        self.assertEqual(0.5, mAP.compute(item_indices, pd_scores, gt_pos))
+
+        # tied items all take the lowest rank of their group
+        item_indices = np.arange(3)
+        gt_pos = np.array([0])  # [1, 0, 0]
+        pd_scores = np.array([0.5, 0.5, 0.9])
+        self.assertEqual(1 / 3, mAP.compute(item_indices, pd_scores, gt_pos))
+
+        item_indices = np.arange(5)
+        gt_pos = np.array([1, 2])  # [0, 1, 1, 0, 0]
+        pd_scores = np.array([0.9, 0.5, 0.5, 0.5, 0.1])
         self.assertEqual(0.5, mAP.compute(item_indices, pd_scores, gt_pos))
 
 
