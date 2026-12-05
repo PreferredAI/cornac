@@ -20,19 +20,25 @@ from cornac.data import Reader, Dataset
 from cornac.models import BPR
 
 
-@pytest.fixture()
-def load_model():
+@pytest.fixture(scope="module")
+def work_dir(tmp_path_factory):
+    return tmp_path_factory.mktemp("serving")
+
+
+@pytest.fixture(scope="module")
+def load_model(work_dir):
     triplet_data = Reader().read("tests/data.txt")
     train_set = Dataset.from_uir(triplet_data)
     model = BPR(k=10, max_iter=100, learning_rate=0.01, lambda_reg=0.01, seed=123)
     model.fit(train_set)
-    return model.save(save_dir="saved_models", save_trainset=True)  # returns directory path
+    return model.save(save_dir=str(work_dir / "saved_models"), save_trainset=True)
 
 
 @pytest.fixture()
-def app(load_model):
-    current_path = os.getcwd()
-    os.environ["MODEL_PATH"] = os.path.join(current_path, load_model)
+def app(load_model, work_dir, monkeypatch):
+    # the feedback endpoint writes data/feedback.csv in the working directory
+    monkeypatch.chdir(work_dir)
+    os.environ["MODEL_PATH"] = load_model
     os.environ["MODEL_CLASS"] = "cornac.models.BPR"
 
     from cornac.serving.app import app
