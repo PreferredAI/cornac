@@ -24,7 +24,7 @@ from tqdm.auto import tqdm
 from ..data import SequentialDataset
 from ..experiment.result import Result
 from ..models import NextItemRecommender, Recommender, SemanticIDMixin
-from ..metrics import Recall, NDCG
+from ..metrics import AUC, MAP, Recall, NDCG
 from ..utils import validate_format
 from ..utils.common import df_to_tuples
 from . import BaseMethod
@@ -136,6 +136,10 @@ def ranking_eval(
     if len(metrics) == 0:
         return [], []
 
+    # AUC and MAP read the scores; any other metric with k=-1 needs the full ranking
+    rank_ks = [m.k for m in metrics if not isinstance(m, (AUC, MAP))]
+    max_k = max(rank_ks) if rank_ks and min(rank_ks) > 0 else -1
+
     semantic_metrics = _semantic_metrics(model, metrics, semantic_id_metrics)
     if isinstance(model, SemanticIDMixin) and not semantic_id_metrics:
         warnings.warn("Semantic ID metrics are disabled; reporting ordinary item metrics only.")
@@ -231,6 +235,7 @@ def ranking_eval(
                 predictions = rank(
                     user_idx,
                     item_indices,
+                    k=max_k,
                     history_items=history_items,
                     history_mapped_ids=history_mapped_ids,
                     sessions=sessions,
@@ -250,7 +255,7 @@ def ranking_eval(
                 extra_data=extra_data,
             )
             for query, row in zip(chunk, chunk_scores):
-                yield query, model._rank_from_scores(row, item_indices)
+                yield query, model._rank_from_scores(row, item_indices, k=max_k)
 
     for (key, test_pos_items, *_), predictions in ranked_queries():
         u_gt_pos_items, u_gt_neg_items = ground_truth(test_pos_items)

@@ -15,6 +15,7 @@
 
 import unittest
 import warnings
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -22,7 +23,7 @@ import pandas as pd
 from cornac.data import FeatureModality, Reader
 from cornac.eval_methods import NextItemEvaluation
 from cornac.eval_methods.next_item_evaluation import ranking_eval
-from cornac.metrics import AUC, HitRatio, Recall
+from cornac.metrics import AUC, MRR, NDCG, HitRatio, Recall
 from cornac.models import NextItemRecommender, SPop
 
 def _split_sids(dataset):
@@ -158,6 +159,34 @@ class TestNextItemEvaluation(unittest.TestCase):
                 self.assertNotEqual(n_queries % batch_size, 0)
                 self.assertEqual(batched.score_calls, n_queries)
                 self.assertEqual(batched.batch_calls, -(-n_queries // batch_size))
+
+    def test_ranking_eval_top_k(self):
+        # several hundred candidates, so that argpartition leaves the tail unsorted
+        rng = np.random.RandomState(1)
+        data = [
+            (str(s % 30), str(s), str(i), s * 10 + t)
+            for s in range(180)
+            for t, i in enumerate(rng.choice(400, 5, replace=False))
+        ]
+        next_item_eval = NextItemEvaluation.from_splits(
+            train_data=data[:750], test_data=data[750:], fmt="USIT"
+        )
+        train_set, test_set = next_item_eval.train_set, next_item_eval.test_set
+        self.assertGreater(train_set.num_items, 300)
+        metrics = [Recall(k=5), NDCG(k=10), AUC()]
+        # MRR fails on a query whose target item is excluded as unknown
+        kwargs = dict(mode="next", exclude_unknowns=False)
+        for model, method in ((_PerQuery(), "rank"), (_Batched(), "_rank_from_scores")):
+            model.fit(train_set)
+            with patch.object(model, method, wraps=getattr(model, method)) as rank:
+                _, top_k = ranking_eval(model, metrics, train_set, test_set, **kwargs)
+            self.assertEqual(rank.call_args.kwargs["k"], 10)
+
+            # MRR reads the whole ranking, and the other metrics keep their values
+            with patch.object(model, method, wraps=getattr(model, method)) as rank:
+                _, full = ranking_eval(model, metrics + [MRR()], train_set, test_set, **kwargs)
+            self.assertEqual(rank.call_args.kwargs["k"], -1)
+            np.testing.assert_equal(top_k, full[:3])
 
     def test_score_batch_default(self):
         next_item_eval = NextItemEvaluation.from_splits(
