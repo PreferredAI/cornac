@@ -117,7 +117,7 @@ class DMRL(Recommender):
 
         if self.num_factors == 1:
             # deactivate disentangled portion of loss if theres only 1 factor
-            self.decay_c == 0
+            self.decay_c = 0
 
     def fit(self, train_set: Dataset, val_set=None):
         """Fit the model to observations.
@@ -254,7 +254,7 @@ class DMRL(Recommender):
         ).to(self.device)
 
         loss_function = DMRLLoss(
-            decay_c=1e-3, num_factors=self.num_factors, num_neg=self.num_neg
+            decay_c=self.decay_c, num_factors=self.num_factors, num_neg=self.num_neg
         )
 
         if self.log_metrics:
