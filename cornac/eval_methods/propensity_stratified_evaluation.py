@@ -131,6 +131,10 @@ def ranking_eval(
 class PropensityStratifiedEvaluation(BaseMethod):
     """Propensity-based Stratified Evaluation Method proposed by Jadidinejad et al. (2021)
 
+    .. deprecated:: 3.4.0
+        It cannot be constructed since Cornac 1.18.0 (ranking metrics were already
+        wrong in 1.17.0) and will be removed in a future release.
+
     Parameters
     ----------
     data: array-like, required
@@ -180,6 +184,10 @@ class PropensityStratifiedEvaluation(BaseMethod):
         verbose=False,
         **kwargs,
     ):
+        raise NotImplementedError(
+            "PropensityStratifiedEvaluation does not work since Cornac 1.18.0 and "
+            "will be removed in a future release."
+        )
         BaseMethod.__init__(
             self,
             data=data,
