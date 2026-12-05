@@ -22,6 +22,7 @@ from numpy.testing import assert_array_equal
 
 from cornac import models
 from cornac.data import BasketDataset, BundleDataset, Dataset, SequentialDataset, Reader
+from cornac.models.ann.recom_ann_base import BaseANN
 from cornac.models import (
     MF,
     GPTop,
@@ -113,6 +114,16 @@ class TestRecommender(unittest.TestCase):
                 ranked, scores = model.rank(0, item_indices=candidates, k=cutoff)
                 np.testing.assert_array_equal(ranked, expected)
                 np.testing.assert_array_equal(scores, expected_scores)
+
+    def test_ann_full_ranking(self):
+        dataset = Dataset.from_uir(self.data)
+        model = MF(k=5, max_iter=20, seed=123).fit(dataset)
+        ann = BaseANN(model).fit(dataset)
+        for candidates in (None, np.array([0, 2, 5])):
+            expected, _ = model.rank(0, item_indices=candidates)
+            ranked, scores = ann.rank(0, item_indices=candidates)
+            np.testing.assert_array_equal(ranked, expected)
+            self.assertEqual(len(scores), len(expected))
 
 
 class TestNextBasketRecommender(unittest.TestCase):

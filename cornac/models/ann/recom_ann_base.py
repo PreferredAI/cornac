@@ -19,7 +19,7 @@ import numpy as np
 
 from ..recommender import Recommender
 from ..recommender import is_ann_supported
-from ..recommender import MEASURE_DOT, MEASURE_COSINE
+from ..recommender import MEASURE_L2, MEASURE_DOT, MEASURE_COSINE
 
 
 class BaseANN(Recommender):
@@ -97,6 +97,15 @@ class BaseANN(Recommender):
         """
         raise NotImplementedError()
 
+    def _exact_scores(self, query):
+        """Scores of all items for a query vector, higher is better."""
+        if self.measure == MEASURE_L2:
+            return -np.linalg.norm(self.item_vectors - query, axis=1)
+        scores = self.item_vectors @ query
+        if self.measure == MEASURE_COSINE:
+            scores = scores / np.linalg.norm(self.item_vectors, axis=1)
+        return scores
+
     def rank(self, user_idx, item_indices=None, k=-1, **kwargs):
         """Rank all test items for a given user.
 
@@ -120,10 +129,16 @@ class BaseANN(Recommender):
 
         """
         query = self.user_vectors[[user_idx]]
-        knn_items, distances = self.knn_query(query, k=k)
-
-        top_k_items = knn_items[0]
-        top_k_scores = -distances[0]
+        if k > 0:
+            knn_items, distances = self.knn_query(query, k=k)
+            top_k_items = knn_items[0]
+            top_k_scores = -distances[0]
+        else:
+            # the index returns a limited number of neighbors, so the full
+            # ranking comes from the exact scores of all items
+            exact_scores = self._exact_scores(query[0])
+            top_k_items = exact_scores.argsort()[::-1]
+            top_k_scores = exact_scores[top_k_items]
 
         item_scores = np.full(self.total_items, -np.inf)
         item_scores[top_k_items] = top_k_scores
