@@ -13,6 +13,8 @@
 # limitations under the License.
 # ============================================================================
 
+import os
+import tempfile
 import unittest
 from collections import defaultdict
 
@@ -94,8 +96,10 @@ class TestVocabulary(unittest.TestCase):
         self.assertEqual(self.vocab.to_text(self.idx_seq, sep=None), self.tok_seq)
 
     def test_save(self):
-        self.vocab.save('tests/vocab.pkl')
-        loaded_vocab = Vocabulary.load('tests/vocab.pkl')
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            path = os.path.join(tmp_dir, "vocab.pkl")
+            self.vocab.save(path)
+            loaded_vocab = Vocabulary.load(path)
         self.assertListEqual(self.vocab.idx2tok, loaded_vocab.idx2tok)
 
     def test_from_tokens(self):
