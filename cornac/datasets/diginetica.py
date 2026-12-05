@@ -14,6 +14,10 @@
 # ============================================================================
 """
 Diginetica dataset is originally from the CIKM 2016 competition.
+
+Each user's sessions are ordered by day, since the timestamps hold the day and the
+position in the session: the second-to-last session is the validation session, the
+last one is the test session, and the rest are training sessions.
 """
 
 from typing import List
@@ -36,9 +40,9 @@ def load_train(fmt="USIT", reader: Reader = None) -> List:
         Data in the form of a list of tuples (user, session, item, timestamp).
     """
     fpath = cache(
-        url="https://static.preferred.ai/cornac/datasets/diginetica/train.zip",
+        url="https://static.preferred.ai/cornac/datasets/diginetica/v2/train.zip",
         unzip=True,
-        relative_path="diginetica/train.csv",
+        relative_path="diginetica/v2/train.csv",
     )
     reader = Reader() if reader is None else reader
     return reader.read(fpath, fmt=fmt, sep=",")
@@ -53,12 +57,10 @@ def load_val(fmt="USIT", reader: Reader = None, mode="session-based") -> List:
         Reader object used to read the data.
 
     mode: str, default: 'session-based'
-        - ``'session-based'`` (default): each user's single held-out session
-          only (``val_sbr``) — the clean evaluation set for session-based
-          models, with no training transitions repeated.
-        - ``'session-aware'``: the full cumulative file (``val``), where each
-          user's prior sessions precede their held-out session, so a
-          session-aware model can use cross-session history at eval time.
+        - ``'session-based'`` (default): each user's validation session.
+        - ``'session-aware'``: the training sessions followed by the validation
+          sessions, so a session-aware model can use each user's earlier
+          sessions.
 
     Returns
     -------
@@ -67,14 +69,16 @@ def load_val(fmt="USIT", reader: Reader = None, mode="session-based") -> List:
     """
     if mode not in ("session-based", "session-aware"):
         raise ValueError(f"mode='{mode}' not supported; choose 'session-based' or 'session-aware'")
-    name = "val_sbr" if mode == "session-based" else "val"
     fpath = cache(
-        url=f"https://static.preferred.ai/cornac/datasets/diginetica/{name}.zip",
+        url="https://static.preferred.ai/cornac/datasets/diginetica/v2/val.zip",
         unzip=True,
-        relative_path=f"diginetica/{name}.csv",
+        relative_path="diginetica/v2/val.csv",
     )
     reader = Reader() if reader is None else reader
-    return reader.read(fpath, fmt=fmt, sep=",")
+    data = reader.read(fpath, fmt=fmt, sep=",")
+    if mode == "session-aware":
+        data = load_train(fmt=fmt, reader=reader) + data
+    return data
 
 
 def load_test(fmt="USIT", reader: Reader = None, mode="session-based") -> List:
@@ -86,12 +90,10 @@ def load_test(fmt="USIT", reader: Reader = None, mode="session-based") -> List:
         Reader object used to read the data.
 
     mode: str, default: 'session-based'
-        - ``'session-based'`` (default): each user's single held-out session
-          only (``test_sbr``) — the clean evaluation set for session-based
-          models, with no training transitions repeated.
-        - ``'session-aware'``: the full cumulative file (``test``), where each
-          user's prior sessions precede their held-out session, so a
-          session-aware model can use cross-session history at eval time.
+        - ``'session-based'`` (default): each user's test session.
+        - ``'session-aware'``: the training sessions followed by the test
+          sessions, so a session-aware model can use each user's earlier
+          sessions.
 
     Returns
     -------
@@ -100,11 +102,13 @@ def load_test(fmt="USIT", reader: Reader = None, mode="session-based") -> List:
     """
     if mode not in ("session-based", "session-aware"):
         raise ValueError(f"mode='{mode}' not supported; choose 'session-based' or 'session-aware'")
-    name = "test_sbr" if mode == "session-based" else "test"
     fpath = cache(
-        url=f"https://static.preferred.ai/cornac/datasets/diginetica/{name}.zip",
+        url="https://static.preferred.ai/cornac/datasets/diginetica/v2/test.zip",
         unzip=True,
-        relative_path=f"diginetica/{name}.csv",
+        relative_path="diginetica/v2/test.csv",
     )
     reader = Reader() if reader is None else reader
-    return reader.read(fpath, fmt=fmt, sep=",")
+    data = reader.read(fpath, fmt=fmt, sep=",")
+    if mode == "session-aware":
+        data = load_train(fmt=fmt, reader=reader) + data
+    return data
