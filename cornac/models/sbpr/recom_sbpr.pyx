@@ -259,8 +259,9 @@ class SBPR(BPR):
                         item_j[f] += lr * (-z * u_temp - lbd_v * item_j[f])
 
                     # update item biases
-                    B[i_id] += lr * (z - lbd_b * B[i_id])
-                    B[j_id] += lr * (-z - lbd_b * B[j_id])
+                    if use_bias:
+                        B[i_id] += lr * (z - lbd_b * B[i_id])
+                        B[j_id] += lr * (-z - lbd_b * B[j_id])
 
                     continue
 
