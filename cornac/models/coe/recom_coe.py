@@ -111,6 +111,16 @@ class COE(Recommender, ANNMixin):
         Recommender.fit(self, train_set, val_set)
 
         if self.trainable:
+            # training triplets need a user who gave two items different ratings
+            X = train_set.matrix
+            if not any(
+                len(np.unique(X.data[X.indptr[u] : X.indptr[u + 1]])) > 1
+                for u in range(X.shape[0])
+            ):
+                raise ValueError(
+                    "COE needs at least one user with two different ratings"
+                )
+
             from .coe import coe
 
             if self.verbose:
@@ -157,11 +167,13 @@ class COE(Recommender, ANNMixin):
         if item_idx is not None and self.is_unknown_item(item_idx):
             raise ScoreException("Can't make score prediction for item %d" % item_idx)
 
+        # preferred items are nearer, so the score is the negative distance
         if item_idx is None:
-            return np.sum((self.V - self.U[user_idx, :]) ** 2, axis=-1) ** (1.0 / 2)
+            return -(np.sum((self.V - self.U[user_idx, :]) ** 2, axis=-1) ** (1.0 / 2))
 
-        return np.sum((self.V[item_idx, :] - self.U[user_idx, :]) ** 2, axis=-1) ** (
-            1.0 / 2
+        return -(
+            np.sum((self.V[item_idx, :] - self.U[user_idx, :]) ** 2, axis=-1)
+            ** (1.0 / 2)
         )
 
     def get_vector_measure(self):
