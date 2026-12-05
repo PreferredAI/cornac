@@ -195,16 +195,6 @@ keeps unknown users and items by default (``exclude_unknowns=False``):
 
 To read your own files, see :doc:`/user/owndata`.
 
-**Popularity-aware evaluation.**
-:class:`~cornac.eval_methods.propensity_stratified_evaluation.PropensityStratifiedEvaluation`
-estimates how likely each item was to be observed from its popularity, splits
-the test set into ``n_strata`` groups by that estimate, and reports each group
-next to the usual result and an unbiased estimate, so that popular items do not
-dominate the result. It follows Jadidinejad et al., *The Simpson's Paradox in
-the Offline Evaluation of Recommendation Systems*; see
-`propensity_stratified_evaluation_example.py
-<https://github.com/PreferredAI/cornac/blob/master/examples/propensity_stratified_evaluation_example.py>`_.
-
 Next-item, next-basket and bundle data have their own evaluation methods,
 covered in :doc:`/user/tasks`.
 
