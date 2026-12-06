@@ -12,18 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-"""Completion, residual quantization and generation modules for CoGen."""
-
-import copy
+"""Bundle completion and residual quantization for CoGen."""
 
 import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from scipy.optimize import linear_sum_assignment
 
 N_CHANNELS = 4
-N_SLOTS = 4
 EPS = 1e-9
 
 
@@ -66,9 +62,14 @@ def kmeans_(weight, x, n_iters, rng):
     device = weight.device
     x = x.detach().cpu()
     centers = x[torch.as_tensor(rng.choice(len(x), len(weight), replace=False))]
+    previous = None
     i = 0
     while n_iters is None or i < n_iters:
         assigned = nearest(x, centers)
+        # Duplicate vectors can keep empty centers moving after assignments settle.
+        if previous is not None and torch.equal(assigned, previous):
+            break
+        previous = assigned
         counts = torch.bincount(assigned, minlength=len(centers))
         sums = torch.zeros_like(centers).index_add_(0, assigned, x)
         updated = sums / counts.clamp_min(1).unsqueeze(1).to(sums.dtype)
@@ -176,48 +177,35 @@ class ChannelPool(nn.Module):
 
 
 class VectorQuantizer(nn.Module):
-    """One quantization level with codeword or straight-through gradients."""
+    """One quantization level with straight-through gradients."""
 
-    def __init__(self, codebook_size, dim, gradient="straight_through"):
+    def __init__(self, codebook_size, dim):
         super().__init__()
         self.embeddings = nn.Embedding(codebook_size, dim)
-        self.gradient = gradient
 
     def forward(self, r, valid):
-        """Output, codebook and commitment errors of the valid rows, and codes
-        (-1 when invalid)."""
+        """Quantized output and codebook and commitment errors of valid rows."""
         rv = r[valid]
         weight = self.embeddings.weight
         idx = nearest(rv.detach(), weight.detach())
         e = F.embedding(idx, weight)
         codebook = (e - rv.detach()).square().sum(-1)
         commitment = (rv - e.detach()).square().sum(-1)
-        quantized = e if self.gradient == "codeword" else rv + (e - rv).detach()
+        quantized = rv + (e - rv).detach()
         out = torch.zeros_like(r).index_put((valid.nonzero().flatten(),), quantized)
-        codes = torch.full((len(r),), -1, dtype=torch.long, device=r.device)
-        codes[valid] = idx
-        return out, codebook, commitment, codes
+        return out, codebook, commitment
 
 
 class SharedResidualQuantizer(nn.Module):
     """Residual quantization with codebooks shared by all channels."""
 
-    def __init__(
-        self,
-        codebook_size,
-        n_levels,
-        dim,
-        commitment,
-        reduction,
-        gradient="straight_through",
-    ):
+    def __init__(self, codebook_size, n_levels, dim, commitment):
         super().__init__()
         self.levels = nn.ModuleList(
-            [VectorQuantizer(codebook_size, dim, gradient) for _ in range(n_levels)]
+            [VectorQuantizer(codebook_size, dim) for _ in range(n_levels)]
         )
         self.dim = dim
         self.commitment = commitment
-        self.reduction = reduction
 
     @torch.no_grad()
     def init_codebooks(self, x, n_iters, rng):
@@ -229,33 +217,23 @@ class SharedResidualQuantizer(nn.Module):
             quantized = level(residual, valid)[0]
             residual = residual - quantized
 
-    def forward(self, channels, valid=None, per_item=False):
-        """Quantized channels, codes and mean or padding-masked per-item loss."""
-        if valid is None:
-            valid = torch.ones(len(channels), dtype=torch.bool, device=channels.device)
-        outs, codes = [], []
+    def forward(self, channels, valid):
+        """Quantized channels and mean loss over valid item occurrences."""
+        outs = []
         per_row = channels.new_zeros(int(valid.sum()))
         for c in range(channels.shape[1]):
             z = channels[:, c]
-            residual, total, errors, level_codes = z, 0, [], []
+            residual, total, errors = z, 0, []
             for level in self.levels:
-                q, codebook, commitment, idx = level(residual, valid)
+                q, codebook, commitment = level(residual, valid)
                 residual = residual - q
                 total = total + q
                 errors.append(codebook + self.commitment * commitment)
-                level_codes.append(idx)
             recon = (z[valid] - total[valid]).square().sum(-1)
-            if self.reduction == "paper":
-                per_row = per_row + torch.stack(errors).sum(0) + recon
-            else:
-                per_row = per_row + (torch.stack(errors).mean(0) + recon) / self.dim
+            per_row = per_row + (torch.stack(errors).mean(0) + recon) / self.dim
             outs.append(total)
-            codes.append(torch.stack(level_codes, dim=-1))
-        if per_item:
-            loss = channels.new_zeros(len(channels)).masked_scatter(valid, per_row)
-        else:
-            loss = per_row.mean() if len(per_row) else channels.new_zeros(())
-        return torch.stack(outs, dim=1), torch.stack(codes, dim=1), loss
+        loss = per_row.mean() if len(per_row) else channels.new_zeros(())
+        return torch.stack(outs, dim=1), loss
 
 
 class CoGenNet(nn.Module):
@@ -275,14 +253,12 @@ class CoGenNet(nn.Module):
         cf_mlp,
         cl_alpha,
         cl_temp,
-        loss_reduction,
     ):
         super().__init__()
         self.num_items = len(media)
         self.dim, self.n_heads, self.n_layers = dim, n_heads, n_layers
         self.residual = residual
         self.cl_alpha, self.cl_temp = cl_alpha, cl_temp
-        self.loss_reduction = loss_reduction
         self.encoder = ItemEncoder(
             media,
             text,
@@ -301,10 +277,8 @@ class CoGenNet(nn.Module):
         )
         self.bundle_pool = self._new_pool()
         self.quantizer = None
-        self.quantize_items = False
-        self.quantize_views = False
-        self._channels = None
-        self._items = None
+        self.register_buffer("_channels", None, persistent=False)
+        self.register_buffer("_items", None, persistent=False)
 
     def _new_pool(self):
         return nn.ModuleList(
@@ -314,16 +288,7 @@ class CoGenNet(nn.Module):
             ]
         )
 
-    def add_quantizer(
-        self,
-        codebook_size,
-        n_levels,
-        commitment,
-        reduction,
-        quantize_items,
-        quantize_views,
-        rq_gradient="straight_through",
-    ):
+    def add_quantizer(self, codebook_size, n_levels, commitment):
         """Start stage I-b: freeze the network, then initialize a new quantizer
         and pooling. Item channels are cached since they no longer change."""
         for p in self.parameters():
@@ -331,13 +296,11 @@ class CoGenNet(nn.Module):
             p.grad = None
         device = self.encoder.media_table.device
         self.quantizer = SharedResidualQuantizer(
-            codebook_size, n_levels, self.dim, commitment, reduction, rq_gradient
+            codebook_size, n_levels, self.dim, commitment
         ).to(device)
         self.bundle_pool = self._new_pool().to(device)
         for p in self.bundle_pool.parameters():
             p.requires_grad = True
-        self.quantize_items = quantize_items
-        self.quantize_views = quantize_views
         with torch.no_grad():
             channels = self.encoder.forward_all()
             self._channels = F.pad(channels, (0, 0, 0, 0, 0, 1))
@@ -356,15 +319,7 @@ class CoGenNet(nn.Module):
         loss = z.new_zeros(())
         if quantize:
             b, n, k, d = z.shape
-            paper = self.loss_reduction == "paper"
-            flat, _, loss = self.quantizer(
-                z.reshape(b * n, k, d), ~padding.reshape(-1), per_item=paper
-            )
-            if paper:
-                # Eq. 9 is per item; average members within each bundle, then sum bundles.
-                loss = (
-                    loss.reshape(b, n).sum(1) / (~padding).sum(1).clamp_min(1)
-                ).sum()
+            flat, loss = self.quantizer(z.reshape(b * n, k, d), ~padding.reshape(-1))
             z = flat.reshape(b, n, k, d)
         bundles = torch.stack(
             [pool(z[:, :, c], padding) for c, pool in enumerate(self.bundle_pool)],
@@ -375,48 +330,27 @@ class CoGenNet(nn.Module):
     def item_vectors(self):
         """Channels of every item on the item side, shape ``(n_items, 4, dim)``."""
         if self._items is not None:
-            items = self._items
-        else:
-            items = self.decoder.forward_all()
-        if self.quantizer is not None and self.quantize_items:
-            items = self.quantizer(items)[0]
-        return items
+            return self._items
+        return self.decoder.forward_all()
 
     def forward(self, inputs, targets, views):
         """Total, completion, contrastive and quantization losses of a batch."""
         quantize = self.quantizer is not None
         bundles, rq_loss = self.bundle_vectors(inputs, quantize)
-        if quantize and self.quantize_items:
-            items, _, candidate_loss = self.quantizer(self._items)
-            # Both frozen encoders need candidate and bundle RQ supervision.
-            scale = len(inputs) if self.loss_reduction == "paper" else 1
-            rq_loss = (rq_loss + scale * candidate_loss) / 2
-        else:
-            items = self.item_vectors()
+        items = self.item_vectors()
         logits = torch.einsum("bcd,ncd->bn", bundles, items)
         hot = logits.new_zeros(len(targets), self.num_items + 1)
         hot = hot.scatter_(1, targets, 1.0)[:, :-1]
         log_likelihood = (logits.log_softmax(dim=1) * hot).sum(1) / hot.sum(1)
-        completion = (
-            -log_likelihood.sum()
-            if self.loss_reduction == "paper"
-            else -log_likelihood.mean()
-        )
+        completion = -log_likelihood.mean()
         contrastive = logits.new_zeros(())
         if self.cl_alpha > 0:
-            others = self.bundle_vectors(views, quantize and self.quantize_views)[0]
+            others = self.bundle_vectors(views, False)[0]
             a = F.normalize(bundles, dim=-1)
             b = F.normalize(others, dim=-1)
-            if self.loss_reduction == "paper":
-                positive = (a * b).sum(dim=-1).T / self.cl_temp
-                negatives = torch.einsum("icd,jcd->cij", a, a) / self.cl_temp
-                ce = (negatives.logsumexp(dim=-1) - positive).sum()
-            else:
-                sims = torch.einsum("icd,jcd->cij", a, b) / self.cl_temp
-                labels = torch.arange(len(inputs), device=inputs.device).repeat(
-                    N_CHANNELS
-                )
-                ce = F.cross_entropy(sims.reshape(-1, len(inputs)), labels)
+            sims = torch.einsum("icd,jcd->cij", a, b) / self.cl_temp
+            labels = torch.arange(len(inputs), device=inputs.device).repeat(N_CHANNELS)
+            ce = F.cross_entropy(sims.reshape(-1, len(inputs)), labels)
             contrastive = self.cl_alpha * ce
         return completion + contrastive + rq_loss, completion, contrastive, rq_loss
 
@@ -444,103 +378,3 @@ def pad(rows, width, value):
         row = row[:width]
         out[i, : len(row)] = row
     return out
-
-class CoGenGenerator(nn.Module):
-    """Frozen RQ features, a user/history encoder, and parallel item slots."""
-
-    def __init__(self, item_codes, codebooks, owner_features, bundle_pool):
-        super().__init__()
-        self.num_items = len(item_codes)
-        self.dim = codebooks.shape[-1]
-        padding = item_codes.new_full((1, N_CHANNELS, item_codes.shape[-1]), -1)
-        self.register_buffer("item_codes", torch.cat((item_codes.detach(), padding)))
-        self.register_buffer("codebooks", codebooks.detach().clone())
-        self.register_buffer("owner_features", owner_features.detach().clone())
-        self.bundle_pool = copy.deepcopy(bundle_pool)
-        self.bundle_pool.requires_grad_(True)
-        self.channel_embeddings = nn.Embedding(N_CHANNELS, self.dim)
-        encoder_layer = nn.TransformerEncoderLayer(
-            self.dim, 4, dim_feedforward=self.dim, dropout=0.0, batch_first=True
-        )
-        self.history_encoder = nn.TransformerEncoder(
-            encoder_layer, num_layers=3, enable_nested_tensor=False
-        )
-        self.slot_queries = nn.Parameter(torch.randn(1, N_SLOTS, self.dim))
-        decoder_layer = nn.TransformerDecoderLayer(self.dim, 4, batch_first=True)
-        self.decoder = nn.TransformerDecoder(decoder_layer, num_layers=3)
-        self.heads = nn.ModuleList(
-            [
-                mlp(N_CHANNELS * self.dim, self.dim, self.num_items)
-                for _ in range(N_SLOTS)
-            ]
-        )
-
-    def item_vectors(self, item_ids):
-        """Reconstruct channels from all RQ levels, zeroing padding items."""
-        codes = self.item_codes[item_ids]
-        vectors = self.codebooks.new_zeros(*codes.shape[:-1], self.dim)
-        for depth, codebook in enumerate(self.codebooks):
-            vectors = vectors + F.embedding(codes[..., depth].clamp_min(0), codebook)
-        return vectors.masked_fill((item_ids == self.num_items)[..., None, None], 0)
-
-    def forward(self, owners, history):
-        """Return item logits (B, 4, catalog) and channel vectors (B, 4, 4, D).
-
-        ``history`` contains item IDs with shape (B, history length, items per
-        bundle); ``num_items`` marks padding. No history positions are encoded.
-        """
-        batch, length, width = history.shape
-        channels = self.channel_embeddings.weight
-        memory = self.owner_features[owners].unsqueeze(1)
-        memory_mask = torch.zeros(batch, 1, dtype=torch.bool, device=history.device)
-        if length:
-            padding = history == self.num_items
-            items = self.item_vectors(history)
-            pooled = torch.stack(
-                [
-                    pool(
-                        items[:, :, :, c].reshape(batch * length, width, self.dim),
-                        padding.reshape(batch * length, width),
-                    )
-                    for c, pool in enumerate(self.bundle_pool)
-                ],
-                dim=1,
-            ).reshape(batch, length, N_CHANNELS, self.dim)
-            history_tokens = (pooled + channels).reshape(batch, -1, self.dim)
-            memory = torch.cat((memory, history_tokens), dim=1)
-            history_mask = padding.all(-1).unsqueeze(-1).expand(-1, -1, N_CHANNELS)
-            memory_mask = torch.cat((memory_mask, history_mask.reshape(batch, -1)), 1)
-        memory = self.history_encoder(memory, src_key_padding_mask=memory_mask)
-        queries = self.slot_queries.unsqueeze(2) + channels
-        queries = queries.expand(batch, -1, -1, -1).reshape(batch, -1, self.dim)
-        generated = self.decoder(
-            queries, memory, memory_key_padding_mask=memory_mask
-        ).reshape(batch, N_SLOTS, N_CHANNELS, self.dim)
-        flat = generated.flatten(2)
-        logits = torch.stack([head(flat[:, s]) for s, head in enumerate(self.heads)], 1)
-        return logits, generated
-
-
-def matched_loss(logits, generated, targets, target_vectors, semantic_weight):
-    """Sum matched CE and squared L2 errors per bundle, then batch-mean.
-    Canonical target columns make tied classification costs order-independent.
-    """
-    order = targets.argsort(dim=1)
-    ids = targets.gather(1, order)
-    log_probs = logits.log_softmax(-1)
-    costs = -log_probs.detach().gather(
-        2, ids[:, None, :].expand(-1, logits.shape[1], -1)
-    )
-    # Four targets fill all four slots, so Hungarian rows are already in slot order.
-    assignments = np.stack(
-        [linear_sum_assignment(cost)[1] for cost in costs.cpu().numpy()]
-    )
-    matched = torch.as_tensor(assignments, device=logits.device)
-    columns = order.gather(1, matched)
-    matched_ids = targets.gather(1, columns)
-    ce = -log_probs.gather(2, matched_ids.unsqueeze(-1)).squeeze(-1).sum(1).mean()
-    anchors = target_vectors.detach().gather(
-        1, columns[..., None, None].expand_as(target_vectors)
-    )
-    squared_l2 = (generated - anchors).square().flatten(1).sum(1).mean()
-    return ce + semantic_weight * squared_l2, ce, squared_l2

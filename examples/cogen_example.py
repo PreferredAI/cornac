@@ -25,10 +25,8 @@ and item_cf_feature.pt. Each text row lists a bundle ID followed by item IDs,
 separated by commas. Feature row i belongs to item ID i. The supplied CF
 vectors are used directly; LightGCN is not retrained.
 
-The preset budgets 50 base and 50 RQ epochs. These are starting settings,
-not verified reproduction settings for the paper's results. User-conditioned
-generation additionally requires owner features and generation splits; see
-CoGenGeneration's API documentation.
+The release POG preset runs 200 continuous epochs and 200 RQ epochs with seed
+40 on the published CLHE split. Each stage selects its checkpoint on validation.
 """
 
 import csv
@@ -44,10 +42,9 @@ from cornac.data import FeatureModality
 from cornac.eval_methods import BundleConstructionEvaluation
 from cornac.metrics import NDCG, Recall
 from cornac.models import CoGen
-from cornac.models.cogen import COGEN_PAPER_POG_CONFIG
+from cornac.models.cogen import COGEN_RELEASE_POG_CONFIG
 
 DATA_DIR = Path(os.environ.get("COGEN_DATA_DIR", "data/pog"))
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 SEED = 40
 
 
@@ -96,10 +93,9 @@ evaluation = BundleConstructionEvaluation.from_splits(
 
 model = CoGen(
     feature_dims=feature_dims,
-    device=DEVICE,
     seed=SEED,
     verbose=True,
-    **dict(COGEN_PAPER_POG_CONFIG),
+    **COGEN_RELEASE_POG_CONFIG,
 )
 
 cornac.Experiment(

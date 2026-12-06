@@ -413,10 +413,10 @@ Bundle Construction Recommender Interface
 .. autoclass:: cornac.models.BundleConstructionRecommender
    :members:
 
-CoGen: Multimodal Bundle Completion and Generation
---------------------------------------------------
+CoGen: A Two-Stage Unified Multi-modal Framework for Bundle Construction via Discrete Semantics Transfer
+--------------------------------------------------------------------------------------------------------
 .. automodule:: cornac.models.cogen.recom_cogen
-   :members: CoGen, CoGenGeneration, attach_owner_features
+   :members: CoGen
 
 Discrete Diffusion for Bundle Construction (DDBC)
 -------------------------------------------------
