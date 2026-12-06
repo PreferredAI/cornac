@@ -413,6 +413,11 @@ Bundle Construction Recommender Interface
 .. autoclass:: cornac.models.BundleConstructionRecommender
    :members:
 
+CoGen: Multimodal Bundle Completion and Generation
+--------------------------------------------------
+.. automodule:: cornac.models.cogen.recom_cogen
+   :members: CoGen, CoGenGeneration, attach_owner_features
+
 Discrete Diffusion for Bundle Construction (DDBC)
 -------------------------------------------------
 .. automodule:: cornac.models.ddbc.recom_ddbc
