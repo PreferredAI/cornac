@@ -527,3 +527,7 @@ class MAP(RankingMetric):
         ans = (L / rank).mean()
 
         return ans
+
+
+# metrics computed from the item scores; the others read the ranked list
+SCORE_BASED_METRICS = (AUC, MAP)

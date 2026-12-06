@@ -24,7 +24,8 @@ from tqdm.auto import tqdm
 from ..data import SequentialDataset
 from ..experiment.result import Result
 from ..models import NextItemRecommender, Recommender, SemanticIDMixin
-from ..metrics import AUC, MAP, Recall, NDCG
+from ..metrics import Recall, NDCG
+from ..metrics.ranking import SCORE_BASED_METRICS
 from ..utils import validate_format
 from ..utils.common import df_to_tuples
 from . import BaseMethod
@@ -138,7 +139,7 @@ def ranking_eval(
         return [], []
 
     # AUC and MAP read the scores; any other metric with k=-1 needs the full ranking
-    rank_ks = [m.k for m in metrics if not isinstance(m, (AUC, MAP))]
+    rank_ks = [m.k for m in metrics if not isinstance(m, SCORE_BASED_METRICS)]
     max_k = max(rank_ks) if rank_ks and min(rank_ks) > 0 else -1
 
     semantic_metrics = _semantic_metrics(model, metrics, semantic_id_metrics)
