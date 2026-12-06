@@ -25,6 +25,7 @@ from ..data import SequentialDataset
 from ..experiment.result import Result
 from ..models import NextItemRecommender, Recommender, SemanticIDMixin
 from ..metrics import Recall, NDCG
+from ..metrics.ranking import SCORE_BASED_METRICS
 from ..utils import validate_format
 from ..utils.common import df_to_tuples
 from . import BaseMethod
@@ -122,7 +123,8 @@ def ranking_eval(
 
     batch_size: int, optional, default: 256
         Number of queries scored together for models that override
-        :meth:`cornac.models.NextItemRecommender.score_batch`.
+        :meth:`cornac.models.NextItemRecommender.score_batch`, or, with
+        Semantic ID metrics, ``SemanticIDMixin._score_batch_with_semantic_ids``.
 
     Returns
     -------
@@ -135,6 +137,10 @@ def ranking_eval(
 
     if len(metrics) == 0:
         return [], []
+
+    # AUC and MAP read the scores; any other metric with k=-1 needs the full ranking
+    rank_ks = [m.k for m in metrics if not isinstance(m, SCORE_BASED_METRICS)]
+    max_k = max(rank_ks) if rank_ks and min(rank_ks) > 0 else -1
 
     semantic_metrics = _semantic_metrics(model, metrics, semantic_id_metrics)
     if isinstance(model, SemanticIDMixin) and not semantic_id_metrics:
@@ -185,12 +191,19 @@ def ranking_eval(
     extra_data = test_set.extra_data
     next_mode = mode == "next"
 
-    batched = (
-        not semantic_metrics
-        and isinstance(model, NextItemRecommender)
-        and type(model).score_batch is not NextItemRecommender.score_batch
-        and type(model).rank is Recommender.rank
-    )
+    if semantic_metrics:
+        batched = (
+            type(model)._score_batch_with_semantic_ids
+            is not SemanticIDMixin._score_batch_with_semantic_ids
+            and type(model).rank_with_semantic_ids
+            is SemanticIDMixin.rank_with_semantic_ids
+        )
+    else:
+        batched = (
+            isinstance(model, NextItemRecommender)
+            and type(model).score_batch is not NextItemRecommender.score_batch
+            and type(model).rank is Recommender.rank
+        )
 
     user_sessions = defaultdict(list)
     session_ids = []
@@ -231,6 +244,7 @@ def ranking_eval(
                 predictions = rank(
                     user_idx,
                     item_indices,
+                    k=max_k,
                     history_items=history_items,
                     history_mapped_ids=history_mapped_ids,
                     sessions=sessions,
@@ -239,9 +253,14 @@ def ranking_eval(
                 )
                 yield query, predictions
             return
+        score_batch = (
+            model._score_batch_with_semantic_ids
+            if semantic_metrics
+            else model.score_batch
+        )
         while chunk := list(islice(query_iter, batch_size)):
             _, _, chunk_users, chunk_histories, chunk_mapped_ids = zip(*chunk)
-            chunk_scores = model.score_batch(
+            chunk_scores = score_batch(
                 list(chunk_users),
                 list(chunk_histories),
                 history_mapped_ids=list(chunk_mapped_ids),
@@ -249,8 +268,13 @@ def ranking_eval(
                 session_indices=session_indices,
                 extra_data=extra_data,
             )
-            for query, row in zip(chunk, chunk_scores):
-                yield query, model._rank_from_scores(row, item_indices)
+            if semantic_metrics:
+                chunk_scores, chunk_ids = chunk_scores
+            for i, (query, row) in enumerate(zip(chunk, chunk_scores)):
+                predictions = model._rank_from_scores(row, item_indices, k=max_k)
+                if semantic_metrics:
+                    predictions += (chunk_ids[i],)
+                yield query, predictions
 
     for (key, test_pos_items, *_), predictions in ranked_queries():
         u_gt_pos_items, u_gt_neg_items = ground_truth(test_pos_items)
