@@ -37,11 +37,20 @@ jobs:
     needs: lint
     name: Python ${{ matrix.python-version }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      # Lets the Codecov upload sign in with OIDC instead of a token
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-26.04-arm, windows-latest, macos-latest]
         python-version: ["3.11", "3.13", "3.15"]
+        # Measure coverage on one entry only
+        include:
+          - os: ubuntu-latest
+            python-version: "3.13"
+            coverage: true
     env:
       LIMIT_NUMPY_VERSION: 2.0.0
     steps:
@@ -79,7 +88,16 @@ jobs:
 
     - name: Test with pytest
       run: |
-        python${{ matrix.python-version }} -m pytest
+        python${{ matrix.python-version }} -m pytest ${{ matrix.coverage && '--cov=cornac --cov-report=xml' || '' }}
+
+    - name: Upload coverage to Codecov
+      if: matrix.coverage
+      uses: codecov/codecov-action@v7
+      with:
+        # Pull requests from forks cannot get an OIDC token and upload without one
+        use_oidc: true
+        files: coverage.xml
+        disable_search: true
 
     - name: Test running first_example.py
       run: |
