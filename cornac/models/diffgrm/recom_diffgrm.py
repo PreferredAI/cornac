@@ -739,6 +739,65 @@ class DiffGRM(NextItemRecommender, SemanticIDMixin):
             return scores, semantic_ids
         return scores
 
+    def _score_histories(self, history_items):
+        """Decode several histories in one batch. Returns item scores (one row
+        per history) and the list of generated IDs, as :meth:`_score_history`
+        returns them for each history."""
+        import torch
+
+        from .diffgrm import cpd_decode_batch
+
+        scores = np.ones((len(history_items), self.total_items), dtype="float")
+        semantic_ids = [np.empty((0, self.n_digit), dtype="int64")] * len(history_items)
+        rows = [i for i, items in enumerate(history_items) if len(items) > 0]
+        if not rows:
+            return scores, semantic_ids
+        self._ensure_device(torch)
+        # more histories per call are not faster and need more GPU memory
+        for start in range(0, len(rows), 64):
+            chunk = rows[start : start + 64]
+            input_iids = np.full(
+                (len(chunk), self.max_len), self.pad_idx, dtype="int64"
+            )
+            attention_mask = np.zeros((len(chunk), self.max_len), dtype="float32")
+            for row, i in enumerate(chunk):
+                history = list(history_items[i])[-self.max_len :]
+                input_iids[row, : len(history)] = history
+                attention_mask[row, : len(history)] = 1.0
+            inputs = torch.as_tensor(input_iids, dtype=torch.long, device=self.device_)
+            masks = torch.as_tensor(
+                attention_mask, dtype=torch.float32, device=self.device_
+            )
+            self.model.eval()
+            with torch.no_grad():
+                memory, padding_mask = self.model.encode_history(inputs, masks)
+                batch_codes, batch_scores, batch_diagnostics, batch_raw = (
+                    cpd_decode_batch(
+                        self.model,
+                        memory,
+                        padding_mask,
+                        beam_size=self.beam_size,
+                        catalog_codes=self.sid_table,
+                        valid_code_set=self.sid_to_items_,
+                        constrained=self.scoring == "catalog",
+                        digit_order=self.fixed_decode_order_
+                        if self.scoring == "fixed"
+                        else None,
+                        greedy_final=self.scoring == "released",
+                        return_diagnostics=True,
+                        return_raw=True,
+                    )
+                )
+            self.last_decode_diagnostics_ = batch_diagnostics[-1]
+            for row, i in enumerate(chunk):
+                scores[i] = self._decoded_item_scores(
+                    batch_codes[row], batch_scores[row]
+                )
+                semantic_ids[i] = np.asarray(
+                    batch_raw[row]["address_sids"], dtype="int64"
+                ).reshape(-1, self.n_digit)
+        return scores, semantic_ids
+
     def _decoded_item_scores(self, codes, path_scores):
         scores = np.full(self.total_items, -1e10, dtype="float")
         for sid, path_score in zip(codes, path_scores):
@@ -753,6 +812,9 @@ class DiffGRM(NextItemRecommender, SemanticIDMixin):
     def score(self, user_idx, history_items, **kwargs):
         return self._score_history(history_items)
 
+    def score_batch(self, user_indices, history_items, **kwargs):
+        return self._score_histories(history_items)[0]
+
     def semantic_id_catalog(self):
         """Return complete IDs independently of native collision policy."""
         if not hasattr(self, "sid_table"):
@@ -761,3 +823,6 @@ class DiffGRM(NextItemRecommender, SemanticIDMixin):
 
     def _score_with_semantic_ids(self, user_idx, history_items, **kwargs):
         return self._score_history(history_items, return_semantic_ids=True)
+
+    def _score_batch_with_semantic_ids(self, user_indices, history_items, **kwargs):
+        return self._score_histories(history_items)
