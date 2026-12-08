@@ -701,3 +701,56 @@ class RPG(NextItemRecommender, SemanticIDMixin):
 
     def score(self, user_idx, history_items, **kwargs):
         return self._predict_history(history_items)
+
+    def _predict_histories(self, history_items):
+        """Graph scoring of several histories with one backbone pass. Graph
+        decoding still runs one history at a time, in order, so it draws the
+        same random start beams. Returns item scores (one row per history) and
+        the list of candidate IDs, as :meth:`_score_with_semantic_ids` returns
+        them for each history."""
+        import torch
+
+        from .rpg import graph_decode
+
+        width = self.sid_table.shape[1]
+        scores = np.ones((len(history_items), self.total_items), dtype="float")
+        semantic_ids = [np.empty((0, width), dtype="int64")] * len(history_items)
+        rows = [i for i, items in enumerate(history_items) if len(items) > 0]
+        if not rows:
+            return scores, semantic_ids
+        self._ensure_device(torch)
+        hists = []
+        for i in rows:
+            hist = list(history_items[i])[-self.max_len :]
+            hists.append([self.pad_idx] * (self.max_len - len(hist)) + hist)
+        input_ids = torch.tensor(hists, dtype=torch.long, device=self.device_)
+        attn_mask = (input_ids != self.pad_idx).float()
+        self.model.eval()
+        with torch.no_grad():
+            logits = self.model.next_item_logits(input_ids, attn_mask)
+        flat = logits.reshape(len(rows), -1).cpu().numpy()
+        for i, row in zip(rows, flat):
+            candidates, candidate_scores = graph_decode(
+                row,
+                self.adjacency,
+                self.item_tokens,
+                self.n_beams,
+                self.propagation_steps,
+                self.graph_rng,
+            )
+            scores[i] = -1e10
+            scores[i, candidates] = candidate_scores
+            semantic_ids[i] = self.sid_table[candidates]
+        return scores, semantic_ids
+
+    def score_batch(self, user_indices, history_items, **kwargs):
+        if self.scoring != "graph":
+            return super().score_batch(user_indices, history_items, **kwargs)
+        return self._predict_histories(history_items)[0]
+
+    def _score_batch_with_semantic_ids(self, user_indices, history_items, **kwargs):
+        if self.scoring != "graph":
+            return super()._score_batch_with_semantic_ids(
+                user_indices, history_items, **kwargs
+            )
+        return self._predict_histories(history_items)
