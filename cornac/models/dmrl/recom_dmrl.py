@@ -38,7 +38,7 @@ class DMRL(Recommender):
     learning_rate: float, optional, default: 1e-4
         The learning rate for the optimizer.
 
-    decay_c: float, optional, default: 1
+    decay_c: float, optional, default: 1e-3
         The decay for the disentangled loss term in the loss function.
 
     decay_r: float, optional, default: 0.01
@@ -85,7 +85,7 @@ class DMRL(Recommender):
         name: str = "DMRL",
         batch_size: int = 32,
         learning_rate: float = 1e-4,
-        decay_c: float = 1,
+        decay_c: float = 1e-3,
         decay_r: float = 0.01,
         epochs: int = 10,
         embedding_dim: int = 100,
@@ -117,7 +117,7 @@ class DMRL(Recommender):
 
         if self.num_factors == 1:
             # deactivate disentangled portion of loss if theres only 1 factor
-            self.decay_c == 0
+            self.decay_c = 0
 
     def fit(self, train_set: Dataset, val_set=None):
         """Fit the model to observations.
@@ -254,7 +254,7 @@ class DMRL(Recommender):
         ).to(self.device)
 
         loss_function = DMRLLoss(
-            decay_c=1e-3, num_factors=self.num_factors, num_neg=self.num_neg
+            decay_c=self.decay_c, num_factors=self.num_factors, num_neg=self.num_neg
         )
 
         if self.log_metrics:
