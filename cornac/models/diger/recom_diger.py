@@ -54,7 +54,8 @@ class DIGER(NextItemRecommender, SemanticIDMixin):
     batch_size: int, default: 256
         Number of training prefixes per batch.
     eval_batch_size: int, default: 32
-        Number of validation sessions per batch.
+        Number of validation sessions per batch, and of test histories
+        decoded together in batched evaluation.
     learning_rate: float, default: 0.0005
         Generator AdamW learning rate.
     tokenizer_learning_rate: float, default: 0.00003
@@ -248,3 +249,53 @@ class DIGER(NextItemRecommender, SemanticIDMixin):
         """Return catalog scores from unconstrained full-address beam search."""
         scores, _ = self._score_with_semantic_ids(user_idx, history_items, **kwargs)
         return scores if item_idx is None else scores[item_idx]
+
+    def _predict_histories(self, history_items):
+        """Beam search over several histories, ``eval_batch_size`` at a time.
+        Histories of similar length are decoded together, padded at the end
+        and masked. Returns item scores (one row per history) and the list
+        of generated IDs, as :meth:`_score_with_semantic_ids` returns them
+        for each history."""
+        import torch
+
+        catalog = self.semantic_id_catalog()
+        histories = [list(items)[-self.max_len :] for items in history_items]
+        if any(
+            i < 0 or i >= self.total_items for history in histories for i in history
+        ):
+            raise ValueError("History item outside catalog")
+        scores = np.full((len(histories), self.total_items), -np.inf, dtype="float64")
+        semantic_ids = [np.empty((0, catalog.shape[1]), dtype="int64")] * len(histories)
+        rows = sorted(
+            (i for i, history in enumerate(histories) if history),
+            key=lambda i: len(histories[i]),
+        )
+        if not rows:
+            return scores, semantic_ids
+        self._ensure_device(torch)
+        self.backend_.to(self.device).eval()
+        for start in range(0, len(rows), self.eval_batch_size):
+            part = rows[start : start + self.eval_batch_size]
+            padded = np.full((len(part), len(histories[part[-1]])), -1, dtype="int64")
+            for row, i in enumerate(part):
+                padded[row, : len(histories[i])] = histories[i]
+            paths, values = self.backend_.generator.beam_search(
+                torch.tensor(self.codes_[padded + 1], device=self.device),
+                torch.tensor(padded >= 0, device=self.device),
+                beams=self.n_beams,
+            )
+            for i, addresses, row_values in zip(
+                part, paths.cpu().numpy(), values.cpu().numpy()
+            ):
+                for address, value in zip(addresses, row_values):
+                    item = self.sid_to_item_.get(tuple(address))
+                    if item is not None:
+                        scores[i, item] = value
+                semantic_ids[i] = addresses
+        return scores, semantic_ids
+
+    def score_batch(self, user_indices, history_items, **kwargs):
+        return self._predict_histories(history_items)[0]
+
+    def _score_batch_with_semantic_ids(self, user_indices, history_items, **kwargs):
+        return self._predict_histories(history_items)
