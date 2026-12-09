@@ -38,7 +38,7 @@ class DMRL(Recommender):
     learning_rate: float, optional, default: 1e-4
         The learning rate for the optimizer.
 
-    decay_c: float, optional, default: 1
+    decay_c: float, optional, default: 1e-3
         The decay for the disentangled loss term in the loss function.
 
     decay_r: float, optional, default: 0.01
@@ -85,7 +85,7 @@ class DMRL(Recommender):
         name: str = "DMRL",
         batch_size: int = 32,
         learning_rate: float = 1e-4,
-        decay_c: float = 1,
+        decay_c: float = 1e-3,
         decay_r: float = 0.01,
         epochs: int = 10,
         embedding_dim: int = 100,
