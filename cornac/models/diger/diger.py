@@ -225,9 +225,11 @@ class PositionalGenerator(nn.Module):
             raise ValueError("Require 1 <= returns <= beams <= vocabulary size")
         batch = codes.shape[0]
         embeddings, expanded = self.discrete_history_embeddings(codes, mask)
-        embeddings = embeddings.repeat_interleave(beams, 0)
-        expanded = expanded.repeat_interleave(beams, 0)
         encoded = self.transformer.encoder(inputs_embeds=embeddings, attention_mask=expanded, return_dict=True)
+        encoded.last_hidden_state = encoded.last_hidden_state.repeat_interleave(
+            beams, 0
+        )
+        expanded = expanded.repeat_interleave(beams, 0)
         paths = torch.zeros(batch*beams, 1, dtype=torch.long, device=codes.device)
         scores = torch.full((batch, beams), -1e9, device=codes.device)
         scores[:, 0] = 0
