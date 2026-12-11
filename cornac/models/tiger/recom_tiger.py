@@ -19,7 +19,7 @@ from collections import defaultdict
 import numpy as np
 from tqdm.auto import trange
 
-from ..recommender import NextItemRecommender, SemanticIDMixin
+from ..recommender import NextItemRecommender, Recommender, SemanticIDMixin
 
 from ...utils import get_rng
 from ..seq_utils import session_seq_iter
@@ -143,7 +143,8 @@ class TIGER(NextItemRecommender, SemanticIDMixin):
     val_sample: int, optional, default: 2000
         Maximum number of val sessions scored per evaluation (None = all).
         Beam-search scoring is expensive, so a fixed deterministic subsample
-        (drawn once with the model's rng) is reused across epochs.
+        (drawn once with the model's rng) is reused across epochs. With
+        scoring='beam', ``batch_size`` val sessions are decoded together.
 
     scoring: str, optional, default: 'beam'
         'beam' (paper-faithful constrained beam search; only the top
@@ -513,23 +514,41 @@ class TIGER(NextItemRecommender, SemanticIDMixin):
         num_items = self.train_set.num_items
         orig_beams, self.n_beams = self.n_beams, max(self.n_beams, self.val_k)
         item_indices = np.arange(num_items)
+        batched = (
+            self.scoring == "beam"
+            and type(self).score_batch is not NextItemRecommender.score_batch
+            and type(self).rank is Recommender.rank
+        )
+        sessions = [(u, items) for u, items in val_sessions if items[-1] < num_items]
+        step = self.batch_size if batched else 1
         results = []
-        for user_idx, session_items in val_sessions:
-            target = session_items[-1]
-            if target >= num_items:
-                continue
-            gt_pos = np.array([target])
-            gt_neg = np.delete(item_indices, target)
-            item_rank, item_scores = self.rank(user_idx, item_indices, history_items=session_items[:-1])
-            results.append(
-                metric.compute(
-                    gt_pos=gt_pos,
-                    gt_neg=gt_neg,
-                    pd_rank=item_rank,
-                    pd_scores=item_scores,
-                    item_indices=item_indices,
+        for start in range(0, len(sessions), step):
+            chunk = sessions[start : start + step]
+            if batched:
+                scores = self.score_batch(
+                    [u for u, _ in chunk], [items[:-1] for _, items in chunk]
                 )
-            )
+                predictions = [
+                    self._rank_from_scores(row, item_indices) for row in scores
+                ]
+            else:
+                predictions = [
+                    self.rank(u, item_indices, history_items=items[:-1])
+                    for u, items in chunk
+                ]
+            for (_, session_items), (item_rank, item_scores) in zip(chunk, predictions):
+                target = session_items[-1]
+                gt_pos = np.array([target])
+                gt_neg = np.delete(item_indices, target)
+                results.append(
+                    metric.compute(
+                        gt_pos=gt_pos,
+                        gt_neg=gt_neg,
+                        pd_rank=item_rank,
+                        pd_scores=item_scores,
+                        item_indices=item_indices,
+                    )
+                )
         self.n_beams = orig_beams
         return float(np.mean(results)) if results else 0.0
 
