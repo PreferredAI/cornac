@@ -143,8 +143,11 @@ class TIGER(NextItemRecommender, SemanticIDMixin):
     val_sample: int, optional, default: 2000
         Maximum number of val sessions scored per evaluation (None = all).
         Beam-search scoring is expensive, so a fixed deterministic subsample
-        (drawn once with the model's rng) is reused across epochs. With
-        scoring='beam', ``batch_size`` val sessions are decoded together.
+        (drawn once with the model's rng) is reused across epochs.
+
+    val_batch_size: int, optional, default: 256
+        Number of val sessions decoded together when scoring='beam'. Lower
+        it to use less memory.
 
     scoring: str, optional, default: 'beam'
         'beam' (paper-faithful constrained beam search; only the top
@@ -216,6 +219,7 @@ class TIGER(NextItemRecommender, SemanticIDMixin):
         val_eval_every=5,
         val_k=10,
         val_sample=2000,
+        val_batch_size=256,
         scoring="beam",
         n_beams=20,
         scoring_batch_size=2048,
@@ -263,6 +267,7 @@ class TIGER(NextItemRecommender, SemanticIDMixin):
         self.val_eval_every = val_eval_every
         self.val_k = val_k
         self.val_sample = val_sample
+        self.val_batch_size = val_batch_size
         self.scoring = scoring
         self.n_beams = n_beams
         self.scoring_batch_size = scoring_batch_size
@@ -520,7 +525,7 @@ class TIGER(NextItemRecommender, SemanticIDMixin):
             and type(self).rank is Recommender.rank
         )
         sessions = [(u, items) for u, items in val_sessions if items[-1] < num_items]
-        step = self.batch_size if batched else 1
+        step = self.val_batch_size if batched else 1
         results = []
         for start in range(0, len(sessions), step):
             chunk = sessions[start : start + step]
