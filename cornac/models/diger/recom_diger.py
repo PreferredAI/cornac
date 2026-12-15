@@ -44,6 +44,8 @@ class DIGER(NextItemRecommender, SemanticIDMixin):
     generator_options: dict, optional
         Options for ``diger.PositionalGenerator``, including model_dim, ff_dim,
         num_layers and num_heads. Levels and vocabulary must match the tokenizer.
+        ``gradient_checkpointing=True`` recomputes the T5 encoder's activations
+        during the backward pass, which lowers training memory and takes longer.
     initializer_options: dict, optional
         ``pretrain_tokenizer`` options (default: 100 epochs, 20 warmup epochs,
         batch size 256, learning rate 0.001).
