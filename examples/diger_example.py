@@ -6,6 +6,11 @@ Add ``--embedding openai`` for precomputed OpenAI embeddings; no API key is
 needed. Without an archive, generate Sentence-T5 features from Cornac's item
 texts (requires sentence-transformers). Results depend on the supplied features;
 see the model README for the evaluated setup.
+
+The preset trains on batches of 256 histories of up to 210 items, and the
+longest batches need more memory than a 48 GB GPU has. On such a GPU, add
+``--gradient-checkpointing``: training then needs about 19 GB, takes about a
+quarter longer and computes the same loss.
 """
 
 import argparse
@@ -31,6 +36,11 @@ def main():
         "--semantic-id-evaluation",
         action="store_true",
         help="Report opt-in SID and collision-corrected metrics",
+    )
+    parser.add_argument(
+        "--gradient-checkpointing",
+        action="store_true",
+        help="Recompute T5 encoder activations to train with less GPU memory",
     )
     args = parser.parse_args()
     if args.embedding == "openai" and not args.features:
@@ -59,6 +69,7 @@ def main():
     model = DIGER(
         **preset,
         initializer=args.initializer,
+        generator_options={"gradient_checkpointing": args.gradient_checkpointing},
         device=args.device,
         verbose=True,
     )

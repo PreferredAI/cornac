@@ -170,7 +170,8 @@ class PositionalGenerator(nn.Module):
     """T5 encoder/decoder with separate address-position embeddings and heads."""
 
     def __init__(self, codebook_size=256, levels=3, model_dim=128, ff_dim=512,
-                 num_layers=6, num_heads=4, key_dim=64, dropout=0.1):
+                 num_layers=6, num_heads=4, key_dim=64, dropout=0.1,
+                 gradient_checkpointing=False):
         super().__init__()
         config = T5Config(vocab_size=1, d_model=model_dim,
                           d_ff=ff_dim, num_layers=num_layers,
@@ -187,6 +188,13 @@ class PositionalGenerator(nn.Module):
                 nn.init.normal_(module.weight, std=0.02)
                 if isinstance(module, nn.Linear) and module.bias is not None:
                     nn.init.zeros_(module.bias)
+        if gradient_checkpointing:
+            # Encoder only: it holds the memory, and checkpointing the decoder
+            # changed its gradients under dropout. The input hook added by
+            # Transformers cannot be pickled; the input embeddings here
+            # already carry gradients.
+            self.transformer.encoder.gradient_checkpointing_enable()
+            self.transformer.encoder.disable_input_require_grads()
 
     def history_embeddings(self, probabilities, suffix, mask):
         pieces = [probabilities[:, :, i] @ self.positions[i].weight
