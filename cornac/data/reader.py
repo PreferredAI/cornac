@@ -136,6 +136,10 @@ class Reader:
         The minimum number of baskets of a user to be retained.
         If `min_basket_sequence = 1`, all baskets will be included.
 
+    max_basket_sequence: int, default = -1
+        The maximum number of baskets of a user to be retained.
+        If `max_basket_sequence = -1`, all baskets will be included.
+
     min_sequence_size: int, default = 1
         The minimum number of items of a sequence to be retained.
         If `min_sequence_size = 1`, all sequences will be included.
@@ -169,6 +173,7 @@ class Reader:
         min_basket_size=1,
         max_basket_size=-1,
         min_basket_sequence=1,
+        max_basket_sequence=-1,
         min_sequence_size=1,
         max_sequence_size=-1,
         bin_threshold=None,
@@ -192,6 +197,7 @@ class Reader:
         self.min_basket_size = min_basket_size
         self.max_basket_size = max_basket_size
         self.min_basket_sequence = min_basket_sequence
+        self.max_basket_sequence = max_basket_sequence
         self.min_sequence_size = min_sequence_size
         self.max_sequence_size = max_sequence_size
         self.bin_threshold = bin_threshold
@@ -262,6 +268,16 @@ class Reader:
                 t
                 for t in tuples
                 if basket_sequence[t[u_pos]] >= self.min_basket_sequence
+            ]
+
+        if self.max_basket_sequence > 1:
+            basket_sequence = Counter(
+                u for (u, _) in set((t[u_pos], t[b_pos]) for t in tuples)
+            )
+            tuples = [
+                t
+                for t in tuples
+                if basket_sequence[t[u_pos]] <= self.max_basket_sequence
             ]
 
         return tuples

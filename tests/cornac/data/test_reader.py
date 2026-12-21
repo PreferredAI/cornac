@@ -93,6 +93,49 @@ class TestReader(unittest.TestCase):
         reader = Reader(item_set=["93", "257", "795"])
         self.assertEqual(len(reader.read(self.data_file)), 3)
 
+    def test_filter_basket(self):
+        # Default max_basket_sequence=-1 keeps all 10 users (50 tuples)
+        data = Reader(max_basket_sequence=-1).read(
+            self.basket_file, sep="\t", fmt="UBITJson"
+        )
+        self.assertEqual(len(data), 50)
+
+        # Drops user "10" (4 baskets > 3) -> 9 users, 40 tuples
+        for fmt in ("UBI", "UBIT", "UBITJson"):
+            data = Reader(max_basket_sequence=3).read(
+                self.basket_file, sep="\t", fmt=fmt
+            )
+            self.assertEqual(len(data), 40)
+            self.assertNotIn("10", {t[0] for t in data})
+
+        # Drops users "1", "2", "3" (3 baskets) and "10" (4 baskets) -> 6 users, 22 tuples
+        data = Reader(max_basket_sequence=2).read(
+            self.basket_file, sep="\t", fmt="UBITJson"
+        )
+        self.assertEqual(len(data), 22)
+        self.assertEqual({t[0] for t in data}, {"4", "5", "6", "7", "8", "9"})
+
+        # Combined min and max bounds: only users with exactly 3 baskets ("1", "2", "3")
+        data = Reader(min_basket_sequence=3, max_basket_sequence=3).read(
+            self.basket_file, sep="\t", fmt="UBITJson"
+        )
+        self.assertEqual(len(data), 18)
+        self.assertEqual({t[0] for t in data}, {"1", "2", "3"})
+
+        # Contradictory range returns empty list
+        data = Reader(min_basket_sequence=4, max_basket_sequence=2).read(
+            self.basket_file, sep="\t", fmt="UBITJson"
+        )
+        self.assertEqual(len(data), 0)
+
+        # Interaction with max_basket_size: user "10" drops two size-3 baskets first,
+        # leaving 2 baskets (4 tuples), so user "10" is kept alongside users "4".."9" (22 + 4 = 26)
+        data = Reader(max_basket_size=2, max_basket_sequence=2).read(
+            self.basket_file, sep="\t", fmt="UBITJson"
+        )
+        self.assertEqual(len(data), 26)
+        self.assertIn("10", {t[0] for t in data})
+
     def test_read_text(self):
         self.assertEqual(len(read_text(self.data_file, sep=None)), 10)
         self.assertEqual(read_text(self.data_file, sep="\t")[1][0], "76")
