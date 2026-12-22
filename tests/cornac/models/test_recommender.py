@@ -25,6 +25,7 @@ from cornac.data import BasketDataset, BundleDataset, Dataset, SequentialDataset
 from cornac.models.ann.recom_ann_base import BaseANN
 from cornac.models import (
     MF,
+    MostPop,
     GPTop,
     SPop,
     BundleRecommender,
@@ -114,6 +115,18 @@ class TestRecommender(unittest.TestCase):
                 ranked, scores = model.rank(0, item_indices=candidates, k=cutoff)
                 np.testing.assert_array_equal(ranked, expected)
                 np.testing.assert_array_equal(scores, expected_scores)
+
+    def test_rank_cutoff_inside_ties(self):
+        # MostPop gives items 0-3, 4-7 and 8-11 the same score each
+        data = [(str(u), str(i), 1.0) for i in range(12) for u in range(i // 4 + 1)]
+        model = MostPop().fit(Dataset.from_uir(data))
+        for candidates in (None, np.array([0, 2, 3, 5, 6, 7, 9, 10, 11])):
+            expected, _ = model.rank(0, item_indices=candidates)
+            for cutoff in range(1, len(expected)):
+                ranked, _ = model.rank(0, item_indices=candidates, k=cutoff)
+                # the top k items are the first k of the full ranking
+                assert_array_equal(ranked[:cutoff], expected[:cutoff])
+                assert_array_equal(np.sort(ranked), np.sort(expected))
 
     def test_ann_full_ranking(self):
         dataset = Dataset.from_uir(self.data)
