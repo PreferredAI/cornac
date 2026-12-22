@@ -178,6 +178,8 @@
 
 [bundle_pop_youshu.py](bundle_pop_youshu.py) - Example of bundle popularity baselines (BundlePop) for bundle recommendation, completion and construction.
 
+[cogen_example.py](cogen_example.py) - CoGen bundle completion on POG with supplied media, text and CF features, fixed input/target splits, and continuous training followed by RQ.
+
 [crosscbr_example.py](crosscbr_example.py) - Example of CrossCBR bundle recommendation on Youshu with independent user-item feedback.
 
 [multicbr_example.py](multicbr_example.py) - Example of MultiCBR three-view bundle recommendation on Youshu.
