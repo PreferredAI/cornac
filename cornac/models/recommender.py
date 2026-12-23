@@ -530,14 +530,18 @@ class Recommender:
         )
         item_scores = all_item_scores[item_indices]
 
+        # Tied scores are ordered the same way with and without a cutoff (a stable sort,
+        # reversed), so the top k items are the first k of the full ranking and a metric
+        # does not depend on the cutoff of the other metrics evaluated with it.
         if 0 < k < len(item_scores):  # O(n + k log k) for small cutoffs
-            partitioned_idx = np.argpartition(item_scores, -k)
-            top_k_idx = partitioned_idx[-k:]
-            sorted_top_k_idx = top_k_idx[np.argsort(item_scores[top_k_idx])]
-            partitioned_idx[-k:] = sorted_top_k_idx
-            ranked_items = item_indices[partitioned_idx[::-1]]
+            # sort the items scored at least as high as the k-th item (ties and NaN included)
+            kth_score = np.partition(item_scores, -k)[-k]
+            below = item_scores < kth_score
+            top_idx = np.flatnonzero(~below)
+            top_idx = top_idx[item_scores[top_idx].argsort(kind="stable")[::-1]]
+            ranked_items = item_indices[np.concatenate((top_idx, np.flatnonzero(below)))]
         else:  # O(n log n)
-            ranked_items = item_indices[item_scores.argsort()[::-1]]
+            ranked_items = item_indices[item_scores.argsort(kind="stable")[::-1]]
 
         return ranked_items, item_scores
 

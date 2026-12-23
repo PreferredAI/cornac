@@ -223,6 +223,30 @@ class TestBaseMethod(unittest.TestCase):
             ranking_eval(model, [AUC(), Recall(k=2)], bm.train_set, bm.test_set)
         self.assertEqual(rank.call_args.kwargs["k"], 2)
 
+    def test_ranking_eval_tied_scores(self):
+        # MostPop scores items 0-4, 5-9, 10-14 and 15-19 alike, and user "p<u>"
+        # rated the items from 5 * u on, so the cutoffs below fall inside ties
+        train_data = [
+            ("p%d" % u, str(i), 5.0) for i in range(20) for u in range(i // 5 + 1)
+        ]
+        test_data = [
+            ("p3", "2", 5.0),
+            ("p3", "7", 5.0),
+            ("p3", "12", 5.0),
+            ("p2", "1", 5.0),
+            ("p2", "8", 5.0),
+            ("p1", "3", 5.0),
+        ]
+        bm = BaseMethod.from_splits(train_data=train_data, test_data=test_data)
+        model = MostPop().fit(bm.train_set)
+
+        metrics = [Recall(k=2), NDCG(k=3)]
+        _, alone = ranking_eval(model, metrics, bm.train_set, bm.test_set)
+        for extra in (MRR(), Recall(k=7)):
+            _, mixed = ranking_eval(model, metrics + [extra], bm.train_set, bm.test_set)
+            self.assertEqual(alone[0], mixed[0])
+            self.assertEqual(alone[1], mixed[1])
+
     def test_evaluate_val_only_item(self):
         # item "d" is only in the validation data, so it is outside the test item range
         bm = BaseMethod.from_splits(
