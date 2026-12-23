@@ -28,6 +28,7 @@ from ..data import SentimentModality
 from ..data import Dataset
 from ..metrics import RatingMetric
 from ..metrics import RankingMetric
+from ..metrics import SignedNDCG
 from ..metrics.ranking import SCORE_BASED_METRICS
 from ..experiment.result import Result
 from ..utils import get_rng
@@ -176,6 +177,8 @@ def ranking_eval(
         start, end = mat.indptr[user_idx], mat.indptr[user_idx + 1]
         return mat.indices[start:end][mat.data[start:end] >= rating_threshold]
 
+    need_explicit_neg = any(isinstance(mt, SignedNDCG) for mt in metrics)
+
     test_user_indices = set(test_set.uir_tuple[0])
     for user_idx in tqdm(
         test_user_indices, desc="Ranking", disable=not verbose, miniters=100
@@ -211,6 +214,16 @@ def ranking_eval(
         u_gt_pos_items = np.nonzero(u_gt_pos_mask)[0]
         u_gt_neg_items = np.nonzero(u_gt_neg_mask)[0]
 
+        u_gt_explicit_neg_items = None
+        if need_explicit_neg:
+            start, end = test_mat.indptr[user_idx], test_mat.indptr[user_idx + 1]
+            test_items = test_mat.indices[start:end]
+            neg_idx = test_items[test_mat.data[start:end] < rating_threshold]
+            neg_idx = neg_idx[neg_idx < len(u_gt_neg_mask)]
+            u_gt_explicit_neg_items = np.sort(
+                neg_idx[(u_gt_pos_mask + u_gt_neg_mask)[neg_idx] > 0]
+            )
+
         item_rank, item_scores = model.rank(
             user_idx=user_idx, item_indices=item_indices, k=max_k
         )
@@ -219,6 +232,7 @@ def ranking_eval(
             mt_score = mt.compute(
                 gt_pos=u_gt_pos_items,
                 gt_neg=u_gt_neg_items,
+                gt_explicit_neg=u_gt_explicit_neg_items,
                 pd_rank=item_rank,
                 pd_scores=item_scores,
                 item_indices=item_indices,

@@ -29,7 +29,10 @@ from cornac.data import (
     SentimentModality,
 )
 from cornac.data import Dataset, Reader
-from cornac.metrics import MAE, AUC, MRR, NDCG, Recall
+from cornac.metrics import (
+    MAE, AUC, MAP, MRR, NCRR, NDCG, FMeasure, HitRatio, Precision, Recall,
+    SignedNDCG,
+)
 from cornac.models import MF, MostPop
 
 
@@ -257,6 +260,87 @@ class TestBaseMethod(unittest.TestCase):
         )
         result, _ = bm.evaluate(MostPop(), metrics=[Recall(k=3)], user_based=True, show_validation=False)
         self.assertEqual(result.metric_avg_results["Recall@3"], 1.0)
+
+    def test_ranking_eval_existing_metrics_unchanged(self):
+        rng = np.random.RandomState(7)
+        data = [
+            ("u{}".format(u), "i{}".format(i), float(rng.randint(1, 6)))
+            for u in range(30)
+            for i in rng.choice(40, size=12, replace=False)
+        ]
+        bm = BaseMethod.from_splits(
+            train_data=data[:250], test_data=data[250:], rating_threshold=4.0,
+            exclude_unknowns=False,
+        )
+        model = MF(k=4, max_iter=5, seed=1)
+        model.fit(bm.train_set)
+        existing = [
+            AUC(), MAP(), MRR(), NCRR(k=5), NDCG(k=5), Precision(k=5),
+            Recall(k=5), FMeasure(k=5), HitRatio(k=5),
+        ]
+        seen = []
+
+        class Recorder(NDCG):
+            def compute(self, gt_pos, pd_rank, gt_explicit_neg=None, **kwargs):
+                seen.append(gt_explicit_neg)
+                return NDCG.compute(self, gt_pos, pd_rank, **kwargs)
+
+        avg_alone, users_alone = ranking_eval(
+            model, existing + [Recorder(k=5)], bm.train_set, bm.test_set,
+            rating_threshold=4.0, exclude_unknowns=False,
+        )
+        self.assertTrue(seen and all(neg is None for neg in seen))
+        avg_with, users_with = ranking_eval(
+            model, existing + [SignedNDCG(k=5)], bm.train_set, bm.test_set,
+            rating_threshold=4.0, exclude_unknowns=False,
+        )
+        for i in range(len(existing)):
+            self.assertEqual(avg_alone[i], avg_with[i])
+            self.assertEqual(users_alone[i], users_with[i])
+
+    def test_ranking_eval_explicit_negatives(self):
+        train_data = [
+            ("u1", "i1", 5),
+            ("u1", "i2", 5),
+            ("u2", "i3", 5),
+            ("u2", "i4", 1),
+        ]
+        test_data = [("u1", "i3", 5), ("u1", "i4", 1)]
+        bm = BaseMethod.from_splits(
+            train_data=train_data, test_data=test_data, rating_threshold=4.0
+        )
+        neg_idx = bm.global_iid_map["i4"]
+        seen = []
+
+        class FixedRanker:
+            def rank(self, user_idx, item_indices=None, k=-1, **kwargs):
+                order = sorted(item_indices, key=lambda i: (i != neg_idx, i))
+                return np.asarray(order), np.zeros(len(order))
+
+        class Recorder(SignedNDCG):
+            def compute(self, gt_pos, pd_rank, gt_explicit_neg=None, **kwargs):
+                seen.append(list(gt_explicit_neg))
+                return SignedNDCG.compute(self, gt_pos, pd_rank, gt_explicit_neg)
+
+        avg, _ = ranking_eval(
+            FixedRanker(),
+            [NDCG(), Recorder()],
+            bm.train_set,
+            bm.test_set,
+            rating_threshold=4.0,
+        )
+        self.assertEqual([[neg_idx]], seen)
+        self.assertAlmostEqual(1.0 / np.log2(3), avg[0])
+        self.assertAlmostEqual(1.0 / np.log2(3) - 1.0, avg[1])
+
+        avg, _ = ranking_eval(
+            FixedRanker(),
+            [NDCG(), SignedNDCG()],
+            bm.train_set,
+            bm.test_set,
+            rating_threshold=1.0,
+        )
+        self.assertAlmostEqual(avg[0], avg[1])
 
 
 if __name__ == "__main__":
