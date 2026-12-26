@@ -143,6 +143,7 @@ class Experiment:
         return valid_metrics
 
     def _create_result(self):
+        self.val_result = None
         from ..eval_methods.cross_validation import CrossValidation
         from ..eval_methods.propensity_stratified_evaluation import (
             PropensityStratifiedEvaluation,

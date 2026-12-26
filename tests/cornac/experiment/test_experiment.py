@@ -67,6 +67,32 @@ class TestExperiment(unittest.TestCase):
         except ValueError:
             assert True
 
+    def test_reuse_after_disabling_validation(self):
+        split = RatioSplit(
+            self.data, test_size=0.2, val_size=0.2, exclude_unknowns=False, seed=123
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            exp = Experiment(
+                eval_method=split,
+                models=[PMF(1, 0)],
+                metrics=[MAE()],
+                save_dir=folder,
+            )
+            exp.run()
+            first = exp.val_result
+            self.assertEqual(len(first), 1)
+
+            exp.show_validation = False
+            exp.run()
+            self.assertIsNone(exp.val_result)
+            self.assertEqual(len(exp.result), 1)
+            self.assertEqual(len(first), 1)
+
+            exp.show_validation = True
+            exp.run()
+            self.assertEqual(len(exp.val_result), 1)
+            self.assertIsNot(exp.val_result, first)
+
     def test_with_cross_validation(self):
         Experiment(
             eval_method=CrossValidation(
