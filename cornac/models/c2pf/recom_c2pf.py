@@ -275,7 +275,7 @@ class C2PF(Recommender, ANNMixin):
             else:
                 user_pred = (
                     self.Beta[item_idx, :] * self.Theta[user_idx, :].T
-                    + self.Xi * self.Theta[user_idx, :].T
+                    + self.Xi[item_idx, :] * self.Theta[user_idx, :].T
                 )
         elif self.variant == "rc2pf":
             if item_idx is None:
@@ -291,7 +291,7 @@ class C2PF(Recommender, ANNMixin):
             else:
                 user_pred = (
                     self.Beta[item_idx, :] * self.Theta[user_idx, :].T
-                    + self.Xi * self.Theta[user_idx, :].T
+                    + self.Xi[item_idx, :] * self.Theta[user_idx, :].T
                 )
         # transform user_pred to a flatten array,
         user_pred = np.array(user_pred, dtype="float64").flatten()

@@ -208,7 +208,7 @@ class BaselineOnly(Recommender):
             return known_item_scores
         else:
             item_score = self.global_mean
-            if self.knows_item(item_idx):
+            if self.knows_user(user_idx):
                 item_score += self.u_biases[user_idx]
             if self.knows_item(item_idx):
                 item_score += self.i_biases[item_idx]

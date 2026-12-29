@@ -21,12 +21,22 @@ import numpy as np
 from numpy.testing import assert_array_equal
 
 from cornac import models
-from cornac.data import BasketDataset, BundleDataset, Dataset, SequentialDataset, Reader
+from cornac.data import (
+    BasketDataset,
+    BundleDataset,
+    Dataset,
+    GraphModality,
+    Reader,
+    SequentialDataset,
+)
 from cornac.models.ann.recom_ann_base import BaseANN
 from cornac.models import (
+    BaselineOnly,
+    C2PF,
     MF,
     MostPop,
     GPTop,
+    SKMeans,
     SPop,
     BundleRecommender,
     NextBasketRecommender,
@@ -137,6 +147,49 @@ class TestRecommender(unittest.TestCase):
             ranked, scores = ann.rank(0, item_indices=candidates)
             np.testing.assert_array_equal(ranked, expected)
             self.assertEqual(len(scores), len(expected))
+
+    def test_single_item_scores_match_all_scores(self):
+        dataset = Dataset.from_uir(self.data)
+        items = list(dataset.iid_map)
+        dataset.item_graph = GraphModality(
+            data=[(a, b, 1.0) for a, b in zip(items, items[1:])]
+        ).build(dataset.iid_map)
+        rng = np.random.RandomState(123)
+        factors = {
+            "Theta": np.asmatrix(rng.rand(dataset.num_users, 3)),
+            "Beta": np.asmatrix(rng.rand(dataset.num_items, 3)),
+            "Xi": np.asmatrix(rng.rand(dataset.num_items, 3)),
+        }
+        recommenders = [
+            C2PF(variant=variant, name=variant, trainable=False, init_params=factors)
+            for variant in ["c2pf", "tc2pf", "rc2pf"]
+        ]
+        recommenders.append(BaselineOnly(seed=123))
+        recommenders.append(SKMeans(k=3, max_iter=5, verbose=False, seed=123))
+        for model in recommenders:
+            with self.subTest(model.name):
+                model.fit(dataset)
+                for user_idx in range(dataset.num_users):
+                    scores = model.score(user_idx)
+                    single = [
+                        np.asarray(model.score(user_idx, item_idx)).item()
+                        for item_idx in range(dataset.num_items)
+                    ]
+                    np.testing.assert_allclose(single, scores, rtol=1e-6)
+
+    def test_baseline_only_with_unknown_user_or_item(self):
+        dataset = Dataset.from_uir(self.data)
+        model = BaselineOnly(seed=123).fit(dataset)
+        self.assertAlmostEqual(
+            model.score(dataset.num_users, 2),
+            model.global_mean + model.i_biases[2],
+            places=5,
+        )
+        self.assertAlmostEqual(
+            model.score(2, dataset.num_items),
+            model.global_mean + model.u_biases[2],
+            places=5,
+        )
 
 
 class TestNextBasketRecommender(unittest.TestCase):
