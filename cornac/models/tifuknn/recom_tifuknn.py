@@ -167,5 +167,6 @@ class TIFUKNN(NextBasketRecommender):
         if len(history_baskets) == 0:
             return np.zeros(self.total_items, dtype="float32")
         user_vector = self._compute_user_vector(history_baskets)
-        _, indices = self.tree.query([user_vector], k=self.n_neighbors)
-        return self.alpha * user_vector + (1 - self.alpha) * np.mean(self.user_vectors[indices.squeeze()])
+        _, indices = self.tree.query(user_vector, k=self.n_neighbors)
+        neighbor_vectors = self.user_vectors[np.atleast_1d(indices)]
+        return self.alpha * user_vector + (1 - self.alpha) * neighbor_vectors.mean(axis=0)
