@@ -199,7 +199,7 @@ def ranking_eval(
         if exploration_eval:
             avg_results["exploration"].append(
                 np.mean(list(user_results["exploration"][i].values()))
-                if len(user_results["repetition"][i]) > 0
+                if len(user_results["exploration"][i]) > 0
                 else 0
             )
 
@@ -385,7 +385,7 @@ class NextBasketEvaluation(RatioSplit):
                     "repetition"
                 ][i]
 
-        if self.repetition_eval:
+        if self.exploration_eval:
             for i, mt in enumerate(ranking_metrics):
                 metric_avg_results["{}-expl".format(mt.name)] = avg_results[
                     "exploration"
