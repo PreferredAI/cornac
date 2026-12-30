@@ -104,6 +104,22 @@ class TestCommon(unittest.TestCase):
             user_based=False,
         ).run()
 
+    def test_grid_search_keeps_values_order(self):
+        gs = GridSearch(
+            model=MF(),
+            space=[Discrete("param", ["b", None, "a"])],
+            metric=RMSE(),
+            eval_method=self.eval_method,
+        )
+        self.assertEqual([p["param"] for p in gs._build_param_set()], ["b", None, "a"])
+
+    def test_discrete_sample_keeps_values(self):
+        for values in [[[64, 32], [32]], [(64, 32), (32, 16)], [10, "auto"]]:
+            domain, rng = Discrete("param", values), get_rng(123)
+            for _ in range(10):
+                sample = domain._sample(rng)
+                self.assertTrue(any(sample is v for v in values))
+
     def test_random_search_n_trails_deprecated(self):
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
