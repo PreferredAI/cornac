@@ -411,7 +411,8 @@ class CausalRec(Recommender):
 
         """
         if item_idx is None:
-            m_score = self.beta_item
+            # fast_dot adds to its output, so start from copies of the learned biases
+            m_score = self.beta_item.copy()
             fast_dot(self.gamma_user[user_idx], self.gamma_item, m_score)
             fast_dot(
                 self.gamma_user[user_idx],
@@ -419,13 +420,13 @@ class CausalRec(Recommender):
                 m_score,
             )
 
-            m_star = self.beta_item_mean
+            m_star = self.beta_item_mean.copy()
             fast_dot(self.gamma_user[user_idx], self.gamma_item_mean, m_star)
             fast_dot(
                 self.gamma_user[user_idx], self.gamma_item_mean * self.mean_feat, m_star
             )
 
-            n_score = self.visual_bias
+            n_score = self.visual_bias.copy()
             fast_dot(self.theta_user[user_idx], self.theta_item, n_score)
 
             return expit(m_score + n_score) * expit(m_score) * expit(
