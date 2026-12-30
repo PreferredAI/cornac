@@ -64,7 +64,8 @@ class Discrete(SearchDomain):
 
     def _sample(self, rng):
         """Sample a value of parameter used for RandomSearch"""
-        return rng.choice(self.values)
+        # draw an index, rng.choice(values) would convert the values to a NumPy array
+        return self.values[rng.choice(len(self.values))]
 
 
 class Continuous(SearchDomain):
@@ -249,11 +250,19 @@ class GridSearch(BaseSearch):
 
         return space
 
+    @staticmethod
+    def _sort(values):
+        """Sort values, or keep their order if they can't be compared, e.g., None and str"""
+        try:
+            return sorted(values)
+        except TypeError:
+            return list(values)
+
     def _build_param_set(self):
         """Generate searching points"""
         param_set = []
         keys = [d.name for d in self.space]
-        for params in product(*[sorted(d.values) for d in self.space]):
+        for params in product(*[self._sort(d.values) for d in self.space]):
             param_set.append(dict(zip(keys, params)))
         return param_set
 
