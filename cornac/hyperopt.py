@@ -250,19 +250,11 @@ class GridSearch(BaseSearch):
 
         return space
 
-    @staticmethod
-    def _sort(values):
-        """Sort values, or keep their order if they can't be compared, e.g., None and str"""
-        try:
-            return sorted(values)
-        except TypeError:
-            return list(values)
-
     def _build_param_set(self):
         """Generate searching points"""
         param_set = []
         keys = [d.name for d in self.space]
-        for params in product(*[self._sort(d.values) for d in self.space]):
+        for params in product(*[d.values for d in self.space]):
             param_set.append(dict(zip(keys, params)))
         return param_set
 
