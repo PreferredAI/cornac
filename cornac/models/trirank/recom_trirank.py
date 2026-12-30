@@ -276,7 +276,7 @@ class TriRank(Recommender):
             a = (
                 self.gamma / a_denominator * self.Y.T * u
                 + self.beta / a_denominator * self.X.T * p
-                + self.eta_P / a_denominator * a_0
+                + self.eta_A / a_denominator * a_0
             ).squeeze()
 
             if (self.max_iter > 0 and inc > self.max_iter) or (
