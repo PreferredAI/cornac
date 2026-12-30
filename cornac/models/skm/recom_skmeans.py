@@ -162,11 +162,11 @@ class SKMeans(Recommender):
             )  # weighted average of cluster centroids
             return known_item_scores
         else:
-            user_pred = self.centroids[item_idx, :].multiply(
+            user_pred = self.centroids[:, item_idx].multiply(
                 self.user_center_sim[user_idx, :].T
             )
-            # transform user_pred to a flatten array
-            user_pred = user_pred.sum(0).A1 / (
+            # weighted average of cluster centroids
+            user_pred = user_pred.sum() / (
                 self.user_center_sim[user_idx, :].sum() + 1e-20
-            )  # weighted average of cluster centroids
+            )
             return user_pred
