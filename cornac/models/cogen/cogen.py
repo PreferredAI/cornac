@@ -62,10 +62,13 @@ def kmeans_(weight, x, n_iters, rng):
     device = weight.device
     x = x.detach().cpu()
     centers = x[torch.as_tensor(rng.choice(len(x), len(weight), replace=False))]
+    # Assign distinct rows, so rounding cannot split copies of a row and keep the
+    # clusters changing forever.
+    rows, inverse = torch.unique(x, dim=0, return_inverse=True)
     previous = None
     i = 0
     while n_iters is None or i < n_iters:
-        assigned = nearest(x, centers)
+        assigned = nearest(rows, centers)[inverse]
         # Stop when the clusters no longer change. Their labels still can: an
         # empty center re-seeded on a copy of a duplicated row takes its cluster.
         if previous is not None:
