@@ -66,9 +66,12 @@ def kmeans_(weight, x, n_iters, rng):
     i = 0
     while n_iters is None or i < n_iters:
         assigned = nearest(x, centers)
-        # Duplicate vectors can keep empty centers moving after assignments settle.
-        if previous is not None and torch.equal(assigned, previous):
-            break
+        # Stop when the clusters no longer change. Their labels still can: an
+        # empty center re-seeded on a copy of a duplicated row takes its cluster.
+        if previous is not None:
+            pairs = torch.unique(previous * len(centers) + assigned)
+            if len(pairs) == len(previous.unique()) == len(assigned.unique()):
+                break
         previous = assigned
         counts = torch.bincount(assigned, minlength=len(centers))
         sums = torch.zeros_like(centers).index_add_(0, assigned, x)

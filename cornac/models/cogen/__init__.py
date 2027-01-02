@@ -15,9 +15,7 @@
 
 from .cogen_config import (
     COGEN_RELEASE_CONFIG,
-    COGEN_RELEASE_IFASHION_CONFIG,
     COGEN_RELEASE_POG_CONFIG,
-    COGEN_RELEASE_POLYVORE_U_CONFIG,
     COGEN_RELEASE_SPOTIFY_CONFIG,
 )
 from .recom_cogen import CoGen

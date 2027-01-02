@@ -94,6 +94,7 @@ evaluation = BundleConstructionEvaluation.from_splits(
 model = CoGen(
     feature_dims=feature_dims,
     seed=SEED,
+    use_gpu=True,
     verbose=True,
     **COGEN_RELEASE_POG_CONFIG,
 )

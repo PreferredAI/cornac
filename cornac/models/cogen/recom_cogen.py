@@ -141,15 +141,16 @@ class CoGen(BundleConstructionRecommender):
 
     early_stopping: dict, optional
         Cornac validation stopping settings (min_delta and patience), applied
-        separately per stage. By default both stages run their full budget.
+        separately per stage. Patience is not counted during the warm-up of
+        stage I-b. By default both stages run their full budget.
 
     Notes
     -----
     The release uses separate encoders for bundle members and candidate items.
     Only the original bundle is quantized. Candidates and augmented views stay
-    continuous. At revision d79ad83f, the release preset on the published POG
-    split (seed 40) scored test Recall@20 of 0.0289 before quantization and
-    0.0284 after it. The continuous stage already attained the reported recall.
+    continuous. With the release preset on the published POG split (seed 40),
+    test Recall@20 is 0.0289 before quantization and 0.0284 after it; the
+    paper reports 0.0297.
 
     Eq. 7 as printed includes the original bundle itself among the same-view
     comparisons in the denominator, favoring alignment of the paired views.
@@ -399,6 +400,10 @@ class CoGen(BundleConstructionRecommender):
                     (epoch + 1) % self.val_every == 0 or epoch + 1 == epochs
                 ):
                     stop = self.early_stop(train_set, val_set, **stopping, **logs)
+                    if epoch < warmup:
+                        # patience starts once the full loss is trained
+                        self.wait = self.stopped_epoch = 0
+                        stop = False
                     if self.best_epoch == self.current_epoch:
                         best_state = {
                             k: v.detach().to("cpu", copy=True)
